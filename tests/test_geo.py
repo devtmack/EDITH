@@ -9,6 +9,7 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
+from fastapi.testclient import TestClient
 from PIL import Image
 from PIL.TiffImagePlugin import IFDRational as R
 
@@ -23,7 +24,6 @@ from edith.geo.scoring import Candidate, Observation, calibrate
 from edith.modules.image_geolocate import ImageGeolocateModule
 from edith.modules.image_metadata import ImageMetadataModule
 from edith.web import create_app
-from fastapi.testclient import TestClient
 
 from .conftest import PASSWORD, csrf_from
 

@@ -20,7 +20,7 @@
     <input name="note" placeholder="Optional context, e.g. 'posted from a holiday in 2023'" maxlength="2000">
     <button>Locate</button>
   </form>
-  <p class="muted small">Metadata is read on this server. If the geolocation agent is on, the photo is sent to Anthropic, and to Google if a Google key is set.</p>
+  <p class="muted small">Metadata and GeoCLIP run on this server. If Claude is on, the photo is sent to Anthropic. If Gemini is on, it goes to Google, which keeps free-tier content to improve its products. A Google Vision key also sends it to Google.</p>
   <ul class="modules">
     {% for m, ok, reason in modules %}
     <li class="{{ 'on' if ok else 'off' }}"><strong>{{ m.label }}</strong> <span class="muted">({{ m.kinds|join(', ') }})</span>{% if not ok %} <span class="muted">{{ reason }}</span>{% endif %}</li>

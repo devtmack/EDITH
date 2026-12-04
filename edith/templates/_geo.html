@@ -44,6 +44,8 @@
 <div class="geo-cand">
   <strong>{{ f.site }}</strong>
   <p>{{ f.summary }}</p>
+  {% if d.used %}<p class="muted small">Used: {{ d.used|join(", ") }}</p>{% endif %}
+  {% if a.backend == 'gemini' %}<p class="warn small">This photo was sent to Google Gemini. On a free-tier key, Google says content is used to improve its products.</p>{% endif %}
   {% for s in d.skipped %}<p class="muted small">{{ s }}</p>{% endfor %}
   {% if a.clues %}
   <h3>Clues</h3>
@@ -57,12 +59,17 @@
     {% if d.vision.web and d.vision.web.pages %}<div>Pages with this image:</div><ul>{% for p in d.vision.web.pages %}<li><a href="{{ p.url }}" rel="noopener noreferrer" target="_blank">{{ p.title or p.url }}</a></li>{% endfor %}</ul>{% endif %}
   </details>
   {% elif d.vision and d.vision.error %}<p class="muted small">{{ d.vision.error }}</p>{% endif %}
+  {% if d.geoclip %}
+  <details><summary>GeoCLIP's top points</summary>
+    <table class="kv">{% for pt in d.geoclip %}<tr><th>{{ pt.lat }}, {{ pt.lon }}</th><td>{{ pt.p }}</td></tr>{% endfor %}</table>
+  </details>
+  {% endif %}
   {% if a.trace %}
   <details><summary>Every search the agent ran ({{ a.trace|length }})</summary>
     <ol class="trace">{% for t in a.trace %}<li><code>{{ t.tool }}</code> {{ t.input|tojson }}<pre>{{ t.result[:1500] }}</pre></li>{% endfor %}</ol>
   </details>
   {% endif %}
-  {% if a.usage %}<p class="muted small">{{ a.turns }} steps · {{ a.usage.input_tokens }} input tokens ({{ a.usage.cache_read_input_tokens }} from cache) · {{ a.usage.output_tokens }} output tokens{% if a.stopped %} · ended: {{ a.stopped }}{% endif %}</p>{% endif %}
+  {% if a.usage %}<p class="muted small">{{ a.turns }} steps · {{ a.usage.input_tokens }} input tokens{% if a.usage.cache_read_input_tokens %} ({{ a.usage.cache_read_input_tokens }} from cache){% endif %} · {{ a.usage.output_tokens }} output tokens{% if a.stopped %} · ended: {{ a.stopped }}{% endif %}</p>{% endif %}
 </div>
 {% endif %}
 {% endfor %}

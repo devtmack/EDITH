@@ -26,8 +26,8 @@ def main(argv: list[str] | None = None) -> int:
     _load_dotenv(Path(".env"))
     geo = GeoSettings.from_env()
     if a.metadata_only:
-        geo = GeoSettings(**{**geo.__dict__, "anthropic_api_key": None, "google_vision_key": None,
-                             "geoclip": False})
+        geo = GeoSettings(**{**geo.__dict__, "anthropic_api_key": None, "gemini_api_key": None,
+                             "google_vision_key": None, "geoclip": False})
     data = Path(a.photo).read_bytes()
     rep = analyse(data, Path(a.photo).name, geo, note=a.note, run_agent=None if not a.metadata_only else False)
     if a.json:

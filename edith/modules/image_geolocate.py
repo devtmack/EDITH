@@ -1,13 +1,15 @@
-"""Photo geolocation agent: Claude reads the picture and checks guesses against OpenStreetMap.
+"""Photo geolocation from what the picture shows.
 
-On when ANTHROPIC_API_KEY (the agent) or GOOGLE_VISION_API_KEY (landmarks only) is set.
+Runs whichever backends are set up: GeoCLIP (free, local, once installed), Claude
+(ANTHROPIC_API_KEY) or Gemini (GEMINI_API_KEY) to read clues and check them against
+OpenStreetMap, and Google Vision landmarks (GOOGLE_VISION_API_KEY).
 """
 
 from __future__ import annotations
 
-from ..geo import storage
+from ..geo import geoclip_prior, storage
 from ..geo.config import GeoSettings
-from ..geo.pipeline import analyse
+from ..geo.pipeline import EXIF_SOURCES, LABELS, analyse
 from . import Finding, Module, ModuleResult
 from .image_metadata import osm_url
 
@@ -20,7 +22,7 @@ class ImageGeolocateModule(Module):
     name = "image_geolocate"
     label = "Photo geolocation (visual clues + OSM)"
     kinds = ("image",)
-    description = "Claude reads the photo for clues and checks them against OpenStreetMap."
+    description = "Reads the photo for clues (GeoCLIP, Claude or Gemini) and checks them against OpenStreetMap."
 
     def __init__(self, geo: GeoSettings | None = None, client=None, od=None, http=None):
         self._geo, self.client, self.od, self.http = geo, client, od, http
@@ -30,9 +32,10 @@ class ImageGeolocateModule(Module):
 
     def enabled(self, settings):
         g = self.geo()
-        if g.agent_on or g.google_vision_key:
+        if g.reasoner or g.google_vision_key or (g.geoclip and geoclip_prior.installed()):
             return True, ""
-        return False, "Off: set ANTHROPIC_API_KEY (and optionally GOOGLE_VISION_API_KEY)"
+        return False, ('Off: install GeoCLIP (pip install "edith[geoclip]") for free local guesses, '
+                       "or set ANTHROPIC_API_KEY or GEMINI_API_KEY")
 
     def run(self, query, settings) -> ModuleResult:
         g = self.geo()
@@ -41,7 +44,7 @@ class ImageGeolocateModule(Module):
                       proxy=settings.proxy, od=self.od, http=self.http)
         findings: list[Finding] = []
         agent = rep.get("agent") or {}
-        cands = [c for c in rep["candidates"] if c["source"] not in ("exif", "xmp", "xmp-dji")]
+        cands = [c for c in rep["candidates"] if c["source"] not in EXIF_SOURCES]
         for i, c in enumerate(cands, 1):
             findings.append(Finding(
                 site=f"#{i} {c['place'] or 'Candidate'}", url=osm_url(c["lat"], c["lon"]),
@@ -50,12 +53,15 @@ class ImageGeolocateModule(Module):
                         f"confidence {c['confidence']:.2f}",
                 data={"kind": "geo_candidate", **c, "gmaps": gmaps_url(c["lat"], c["lon"]),
                       "locations": [c["place"]] if c["place"] else []}))
-        if agent or rep.get("vision"):
+        used = [LABELS[b] for b in rep.get("backends", []) if b in LABELS]
+        if agent or rep.get("vision") or rep.get("geoclip") or rep.get("skipped"):
+            default = ("GeoCLIP only: region-level guesses from how the scene looks" if rep.get("geoclip")
+                       else "Google Vision only" if rep.get("vision") else "No visual model ran")
             findings.append(Finding(
                 site="How it was worked out", confidence="low" if agent.get("error") else "medium",
-                summary=agent.get("summary") or agent.get("error") or "Google Vision only",
+                summary=agent.get("summary") or agent.get("error") or default,
                 data={"kind": "geo_agent", "agent": agent, "vision": rep.get("vision"),
-                      "skipped": rep.get("skipped", [])}))
+                      "geoclip": rep.get("geoclip"), "used": used, "skipped": rep.get("skipped", [])}))
         if cands:
             top = cands[0]
             msg = f"Best guess: {top['place'] or 'see map'} ({top['label']}, {top['confidence']:.2f})"

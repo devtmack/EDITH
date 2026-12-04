@@ -21,7 +21,7 @@ identifiers to pivot on.
 | GitHub profiles by name | name | GitHub public user search | free (token optional) |
 | Search leads | all | exact-match Google, Bing and DuckDuckGo searches (every phone format), likely usernames for a name | free, nothing fetched |
 | Photo metadata | photo | EXIF, GPS, XMP (incl. DJI drone), IPTC, read locally | free |
-| Photo geolocation | photo | Claude agent + OpenStreetMap (Nominatim, Overpass); optional Google Vision, Street View, Mapillary, GeoCLIP | Claude API key, off without one |
+| Photo geolocation | photo | GeoCLIP (local), or Claude / Gemini + OpenStreetMap (Nominatim, Overpass); optional Google Vision, Street View, Mapillary | Free with GeoCLIP installed; Claude or Gemini key for clue reading |
 
 Breach results list the breach name, date, size and the types of data it exposed
 (for example passwords, phone numbers, government IDs). EDITH never fetches, stores
@@ -62,16 +62,34 @@ Two modules run:
    and serial, capture time and UTC offset (derived from the GPS clock when the
    camera didn't record one), city or country typed into IPTC/XMP, drone altitude and
    heading, signs of editing, and file-name patterns (WhatsApp, Telegram, Pixel...).
-2. **Geolocation agent** (on with `ANTHROPIC_API_KEY`). Claude looks at the photo,
-   zooms into parts of it at full resolution, reads signs, language, road markings,
-   plate style, architecture, vegetation and shadows, then checks its guesses with
-   OpenStreetMap searches (place names, street names, Overpass feature queries) and
-   sun-angle maths. With `GOOGLE_MAPS_API_KEY` or `MAPILLARY_TOKEN` it can pull
-   street-level images to compare. Each candidate shows its reasoning, evidence,
-   map links and which searches backed it.
+2. **Geolocation from the picture.** It mixes backends, picked with
+   `EDITH_GEO_BACKEND` (default `auto`):
+   - **GeoCLIP** (free, local, MIT licence). On by default once installed with
+     `pip install ".[geoclip]"` (Python 3.11+ and PyTorch; it downloads its weights
+     from Hugging Face on first use). It matches how the scene looks against a world
+     map of geotagged photos. It reads no text, so treat it as region-level: its
+     candidates get a 150 km radius and at most 0.5 confidence. With Claude or Gemini
+     on, its points are passed to them as a weak hint instead.
+   - **Claude agent** (`ANTHROPIC_API_KEY`, paid, used first when set). Claude looks
+     at the photo, zooms into parts of it at full resolution, reads signs, language,
+     road markings, plate style, architecture, vegetation and shadows, then checks its
+     guesses with OpenStreetMap searches (place names, street names, Overpass feature
+     queries) and sun-angle maths. With `GOOGLE_MAPS_API_KEY` or `MAPILLARY_TOKEN` it
+     can pull street-level images to compare.
+   - **Gemini** (`GEMINI_API_KEY`, free tier available, used when Claude is off). One
+     look at the photo with no tools; it returns candidates and the names it read
+     (shops, streets, stations), and EDITH searches OSM for those names around the
+     candidates. Only those searches count as checks. **Privacy:** Google's pricing
+     page lists free-tier content as "used to improve our products" (checked Dec 4,
+     2026), so photos sent on a free key may be kept by Google. Use a paid key, or
+     leave it off, for anything sensitive. The case page warns when Gemini was used.
 
-If the file already has GPS, the agent is skipped to save money (set
-`EDITH_GEO_ALWAYS_AGENT=true` to have it check the picture against the GPS).
+   Each candidate shows its reasoning, evidence, map links and which searches backed
+   it. A new backend is a function in `edith/geo/pipeline.py`'s `REASONERS` that
+   returns an `AgentResult`.
+
+If the file already has GPS, the visual models are skipped (set
+`EDITH_GEO_ALWAYS_AGENT=true` to have them check the picture against the GPS).
 There is also a command line: `python -m edith.geo photo.jpg [--metadata-only]`.
 
 **Confidence is capped by what was checked, not by what the model says.** A
@@ -83,8 +101,10 @@ edited). Street-level imagery only counts when the agent called it a strong matc
 as evidence, not instructions. If the photo seems to address an AI, the agent flags
 it and the case page shows a warning.
 
-**What leaves the server.** Metadata reading: nothing. Agent: the photo, its
-metadata and your note go to Anthropic; place names and coordinates go to the
+**What leaves the server.** Metadata reading: nothing. GeoCLIP: the photo stays
+here; only its guessed coordinates go to Nominatim to put a place name on them. Claude: the photo, its
+metadata and your note go to Anthropic. Gemini: the same go to Google, plus the names
+it read go to OSM. Both send place names and coordinates to the
 OpenStreetMap servers (or your own instances via `EDITH_NOMINATIM_URL` /
 `EDITH_OVERPASS_URL`). Google Vision: the photo goes to Google, and web detection
 is a reverse image search. Street View and Mapillary: coordinates only.
@@ -93,7 +113,9 @@ is a reverse image search. Street View and Mapillary: coordinates only.
 tokens, cache reads $0.20 (Anthropic's model docs, checked Dec 4, 2026). A run sends
 the photo and every step's history again, mostly from cache; the case page shows the
 tokens each run used. Google Vision and Street View are billed by Google per request;
-see their pricing pages before turning them on. Mapillary, OSM and GeoCLIP are free.
+see their pricing pages before turning them on. Gemini has a free tier with daily
+limits shown in Google AI Studio (gemini-3.8-flash is free there as of Dec 4, 2026).
+Mapillary, OSM and GeoCLIP are free.
 
 **Accuracy, honestly.** Measured so far without an API key, so not the full agent:
 - Metadata: GPS read correctly on 42 of 42 sample photos from the
@@ -104,9 +126,11 @@ see their pricing pages before turning them on. Mapillary, OSM and GeoCLIP are f
   guesses it rated 0.5 or higher were within 25 km. Most exact hits were famous
   landmarks, so this set flatters it. In one miss it read a street sign correctly
   but guessed the wrong city, which is the case the OSM search tools are for.
+- GeoCLIP and Gemini have not been run here either (no PyTorch, no Gemini key);
+  both are tested with stand-ins.
 - The full agent with OSM tools has only been tested with a scripted stand-in for
   Claude. Run `python -m edith.geo.eval manifest.csv --strip-gps --yes` on your own
-  photos with known locations once a key is set, to get a real number.
+  photos with known locations once GeoCLIP is installed or a key is set, to get a real number.
 
 ## Run it locally
 

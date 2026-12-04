@@ -54,8 +54,9 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
     _load_dotenv(Path(".env"))
     geo = GeoSettings.from_env()
-    if geo.agent_on and not a.yes:
-        print("The agent is on, so each photo is a paid API run. Re-run with --yes to go ahead.")
+    if geo.reasoner and not a.yes:
+        print(f"{geo.reasoner.title()} is on, so each photo is an API run (paid, or on Gemini's free tier sent to "
+              "Google). Re-run with --yes to go ahead.")
         return 2
     base = Path(a.manifest).parent
     rows = list(csv.DictReader(open(a.manifest, newline="", encoding="utf-8")))
@@ -65,7 +66,7 @@ def main(argv: list[str] | None = None) -> int:
         data = (base / r["path"]).read_bytes()
         if a.strip_gps:
             data = strip(data)
-        rep = analyse(data, Path(r["path"]).name, geo, run_agent=geo.agent_on)
+        rep = analyse(data, Path(r["path"]).name, geo, run_agent=True)
         top = rep["candidates"][0] if rep["candidates"] else None
         d = haversine_km(float(r["lat"]), float(r["lon"]), top["lat"], top["lon"]) if top else None
         dists.append(d)
