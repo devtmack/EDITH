@@ -1,0 +1,92 @@
+name: deploy
+
+# Checks the server setup on the same kind of machine it will run on: an ARM (aarch64)
+# Linux box, like Oracle's Ampere A1. Builds the Docker image, starts EDITH through
+# compose, logs in, and runs GeoCLIP once.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  scripts:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: shellcheck
+        run: shellcheck deploy/*.sh
+      - name: compose file is valid
+        run: |
+          printf "TUNNEL_TOKEN=x\n" > .env
+          docker compose config -q
+
+  arm64-image:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: machine
+        run: uname -m && nproc && free -m
+
+      - name: .env like setup.sh writes it
+        run: |
+          cp .env.example .env
+          python3 - <<'PY'
+          import pathlib, secrets, sys
+          sys.path.insert(0, ".")
+          from edith.auth import hash_password
+          env = pathlib.Path(".env").read_text()
+          env += "\nEDITH_PASSWORD_HASH='%s'\n" % hash_password("ci-password-not-secret")
+          env += "EDITH_SECRET_KEY='%s'\nEDITH_COOKIE_SECURE='false'\nTUNNEL_TOKEN='not-a-token'\n" % secrets.token_urlsafe(48)
+          # Leave online lookups off in CI.
+          env += "EDITH_XPOSEDORNOT='false'\n"
+          pathlib.Path(".env").write_text(env)
+          PY
+          mkdir -p data && sudo chown 10001:10001 data
+
+      - name: build image
+        run: docker compose build edith
+
+      - name: image size
+        run: docker image ls edith:local
+
+      - name: start EDITH
+        run: |
+          docker compose up -d edith
+          for i in $(seq 1 60); do
+            curl -fsS http://127.0.0.1:8000/healthz && exit 0
+            sleep 2
+          done
+          docker compose logs edith
+          exit 1
+
+      - name: login works through compose's .env (password hash survives)
+        run: python3 deploy/ci/smoke.py http://127.0.0.1:8000 tyler ci-password-not-secret
+
+      - name: GeoCLIP runs on ARM, CPU-only PyTorch
+        run: |
+          docker compose cp deploy/ci/geoclip_check.py edith:/tmp/geoclip_check.py
+          docker compose exec -T edith python /tmp/geoclip_check.py
+
+      - name: memory of the running server with GeoCLIP preloaded
+        run: |
+          sleep 30
+          docker stats --no-stream --format '{{.Name}} mem={{.MemUsage}} cpu={{.CPUPerc}}'
+
+      - name: container is healthy and restarts
+        run: |
+          sleep 5
+          docker inspect --format '{{.State.Health.Status}} restart={{.HostConfig.RestartPolicy.Name}}' "$(docker compose ps -q edith)"
+          docker compose restart edith
+          for i in $(seq 1 60); do curl -fsS http://127.0.0.1:8000/healthz && exit 0; sleep 2; done
+          exit 1
+
+      - name: logs
+        if: always()
+        run: docker compose logs --tail 200 edith || true

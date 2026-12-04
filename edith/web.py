@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 import secrets
+import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -20,7 +21,7 @@ from .auth import LoginThrottle, verify_password
 from .config import Settings
 from .correlate import build_profile, effective_confidence
 from .db import Database
-from .geo import storage
+from .geo import geoclip_prior, storage
 from .geo.config import GeoSettings
 from .geo.metadata import open_oriented
 from .inputs import KINDS, TEXT_KINDS, InvalidQuery, detect_kind, normalize
@@ -53,6 +54,10 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         runner.start()
+        geo = GeoSettings.from_env()
+        if geo.geoclip and geo.geoclip_preload and geoclip_prior.installed():
+            app.state.geoclip_preload = threading.Thread(target=geoclip_prior.preload, name="geoclip-preload", daemon=True)
+            app.state.geoclip_preload.start()
         yield
         runner.stop()
 
