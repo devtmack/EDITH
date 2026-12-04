@@ -1,4 +1,15 @@
-from .conftest import csrf_from
+import dataclasses
+import threading
+import time
+
+from fastapi.testclient import TestClient
+
+from edith.db import Database
+from edith.jobs import JobRunner
+from edith.modules import Finding, Module, ModuleResult
+from edith.web import create_app
+
+from .conftest import PASSWORD, csrf_from
 
 
 def search(c, query, kind="auto", parent_id=None):
@@ -88,3 +99,56 @@ def test_name_case_offers_username_pivots_from_leads(settings):
         assert data["case"]["kind"] == "name"
         assert ["username", "jsmith"] in data["pivots"]
         assert data["corroborated_sites"] == {} and data["identifiers"] == {}
+
+
+def test_only_web_links_are_clickable(settings):
+    class Sneaky(Module):
+        name, label, kinds = "sneaky", "Sneaky", ("username",)
+
+        def run(self, query, settings):
+            return ModuleResult(findings=[
+                Finding(site="Bad", url="javascript:alert(1)", confidence="low",
+                        data={"domain": "bad.example", "links": ["javascript:alert(2)"]}),
+                Finding(site="Good", url="https://good.example/u", confidence="low", data={"domain": "good.example"}),
+            ])
+
+    app = create_app(settings, db=Database(":memory:"), modules=[Sneaky()], inline_jobs=True)
+    with TestClient(app, base_url="https://testserver") as c:
+        tok = csrf_from(c.get("/login").text)
+        c.post("/login", data={"username": settings.username, "password": PASSWORD, "csrf": tok})
+        tok = csrf_from(c.get("/").text)
+        html = c.post("/search", data={"query": "someone", "kind": "username", "csrf": tok}).text
+    assert 'href="https://good.example/u"' in html
+    assert 'href="javascript' not in html
+
+
+def test_worker_survives_deleted_case(settings):
+    db = Database(":memory:")
+    runner = JobRunner(db, dataclasses.replace(settings, workers=1), [_Slow()])
+    runner.start()
+    try:
+        case = db.create_case("username", "x")
+        runner.submit_case(case, "username", "x")
+        _Slow.started.wait(5)
+        db.delete_case(case)
+        _Slow.release.set()
+        runner._q.join()
+        later = db.create_case("username", "y")  # the one worker must still be there
+        runner.submit_case(later, "username", "y")
+        for _ in range(100):
+            if db.jobs_for(later)[0]["status"] == "done":
+                break
+            time.sleep(0.05)
+        assert db.jobs_for(later)[0]["status"] == "done"
+    finally:
+        runner.stop()
+
+
+class _Slow(Module):
+    name, label, kinds = "slow", "Slow", ("username",)
+    started, release = threading.Event(), threading.Event()
+
+    def run(self, query, settings):
+        self.started.set()
+        self.release.wait(5)
+        return ModuleResult(findings=[Finding(site="S", url="https://s.example", confidence="low")])
