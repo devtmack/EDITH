@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # One-time setup of EDITH on a fresh Ubuntu 24.04 server (Oracle Ampere A1, ARM).
 # Run as the default "ubuntu" user, from anywhere:
-#   curl -fsSL https://raw.githubusercontent.com/devtmack/edith/main/deploy/setup.sh -o setup.sh
+#   curl -fsSL https://raw.githubusercontent.com/devtmack/EDITH/main/deploy/setup.sh -o setup.sh
 #   less setup.sh        # read it first
 #   bash setup.sh
 # Safe to run again: it skips what is already done.
 set -euo pipefail
 
-REPO_URL="${EDITH_REPO_URL:-https://github.com/devtmack/edith.git}"
+REPO_URL="${EDITH_REPO_URL:-https://github.com/devtmack/EDITH.git}"
 BRANCH="${EDITH_BRANCH:-main}"
 DIR="${EDITH_DIR:-/opt/edith}"
 APP_UID=10001   # the user the container runs as (see Dockerfile)

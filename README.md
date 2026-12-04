@@ -171,20 +171,17 @@ registered caller name (another $0.01 per lookup), per twilio.com/en-us/lookup/p
 as of Dec 4, 2026. Set `TWILIO_ACCOUNT_SID` and `TWILIO_AUTH_TOKEN`, and
 `TWILIO_CALLER_NAME=true` for caller name. Without them the module is off.
 
-## Deploying (not done yet)
+## Deploying
 
-Planned address: osint.mackdesk.com. Options, cheapest first:
+EDITH runs on a free Oracle Cloud ARM server at osint.mackdesk.com, behind a
+Cloudflare Tunnel (no open ports) and Cloudflare Access (a second login). The server
+pulls `main` from GitHub every 15 minutes and rebuilds, so merging a PR deploys it.
+Step by step, including Oracle's signup choices and its idle-server rule:
+[docs/DEPLOY.md](docs/DEPLOY.md).
 
-1. **Small VPS** (Hetzner, DigitalOcean, Lightsail, about $4 to $6 a month): run
-   `python -m edith serve` under systemd behind Caddy, which gets HTTPS certificates
-   automatically. Point an A record for `osint` at the server.
-2. **Fly.io or Railway**: container with a mounted volume for `data/`.
-3. **Home machine + Cloudflare Tunnel**: no open ports; Cloudflare Access can add a
-   second login in front.
-
-Whichever you pick: set `EDITH_COOKIE_SECURE=true`, keep `serve` bound to 127.0.0.1
-behind the proxy, and back up `data/edith.db`. Lookups go out from the server's IP,
-so some sites may rate-limit a datacenter address; `EDITH_PROXY` can route them elsewhere.
+The same setup runs anywhere with Docker: `docker compose up -d` with a `.env` next to
+`compose.yaml`. Lookups go out from the server's IP, so some sites may rate-limit a
+datacenter address; `EDITH_PROXY` can route them elsewhere.
 
 ## Adding a module
 
@@ -206,5 +203,7 @@ edith/
   modules/       one file per lookup
   geo/           photo metadata, geolocation agent, OSM and Google clients, scoring
   templates/     pages
+deploy/          server setup, auto-update, CI checks
+docs/DEPLOY.md   how to put it on a server
 tests/
 ```
