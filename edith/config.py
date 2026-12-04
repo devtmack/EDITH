@@ -47,6 +47,12 @@ class Settings:
     holehe_password_recovery: bool = False
     holehe_timeout: int = 10
     hibp_api_key: str | None = None
+    xposedornot_enabled: bool = True
+    default_region: str = "US"
+    github_token: str | None = None
+    twilio_account_sid: str | None = None
+    twilio_auth_token: str | None = None
+    twilio_caller_name: bool = False
 
     @classmethod
     def from_env(cls, env_file: str | None = ".env") -> "Settings":
@@ -66,6 +72,12 @@ class Settings:
             holehe_password_recovery=_bool(e("EDITH_HOLEHE_PASSWORD_RECOVERY")),
             holehe_timeout=max(1, _int(e("EDITH_HOLEHE_TIMEOUT"), 10)),
             hibp_api_key=e("HIBP_API_KEY") or None,
+            xposedornot_enabled=_bool(e("EDITH_XPOSEDORNOT"), default=True),
+            default_region=(e("EDITH_DEFAULT_REGION") or "US").upper(),
+            github_token=e("GITHUB_TOKEN") or None,
+            twilio_account_sid=e("TWILIO_ACCOUNT_SID") or None,
+            twilio_auth_token=e("TWILIO_AUTH_TOKEN") or None,
+            twilio_caller_name=_bool(e("TWILIO_CALLER_NAME")),
         )
 
     def problems(self) -> list[str]:

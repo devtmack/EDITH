@@ -18,6 +18,7 @@ dependencies = [
   "maigret>=0.6",
   "holehe>=1.61",
   "trio>=0.22",
+  "phonenumbers>=8.13",
   "pillow>=10.3",
   "anthropic>=2.17",
 ]

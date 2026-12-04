@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
+import time
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -40,6 +41,11 @@ CREATE TABLE IF NOT EXISTS findings (
     confidence  TEXT NOT NULL,          -- high | medium | low
     summary     TEXT NOT NULL DEFAULT '',
     data        TEXT NOT NULL DEFAULT '{}'
+);
+CREATE TABLE IF NOT EXISTS cache (
+    key         TEXT PRIMARY KEY,
+    value       TEXT NOT NULL,
+    fetched_at  REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_jobs_case ON jobs(case_id);
 CREATE INDEX IF NOT EXISTS idx_findings_case ON findings(case_id);
@@ -177,3 +183,19 @@ class Database:
             d["data"] = json.loads(d["data"] or "{}")
             out.append(d)
         return out
+
+    # cache: small key/value store for API responses (breach catalog, lookups)
+    def cache_get(self, key: str, max_age: float) -> Any | None:
+        with self.tx() as c:
+            row = c.execute("SELECT value, fetched_at FROM cache WHERE key=?", (key,)).fetchone()
+        if not row or time.time() - row["fetched_at"] > max_age:
+            return None
+        return json.loads(row["value"])
+
+    def cache_set(self, key: str, value: Any) -> None:
+        with self.tx() as c:
+            c.execute(
+                "INSERT INTO cache(key, value, fetched_at) VALUES (?,?,?) "
+                "ON CONFLICT(key) DO UPDATE SET value=excluded.value, fetched_at=excluded.fetched_at",
+                (key, json.dumps(value), time.time()),
+            )

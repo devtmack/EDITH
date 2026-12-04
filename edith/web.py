@@ -168,7 +168,7 @@ def create_app(
         try:
             if kind not in TEXT_KINDS:
                 raise InvalidQuery("Photos are added with the upload form.")
-            q = normalize(kind, query)
+            q = normalize(kind, query, settings.default_region)
         except InvalidQuery as e:
             return render(request, "home.html", 400, cases=db.list_cases(), modules=module_status(), error=str(e))
         if not modules_for(kind, modules):
@@ -227,6 +227,8 @@ def create_app(
         order = {"high": 0, "medium": 1, "low": 2}
         for items in groups.values():
             items.sort(key=lambda f: (order[f["effective"]], f["site"].lower()))
+        if "leads" in groups:  # hand-check links go last
+            groups["leads"] = groups.pop("leads")
         active = any(j["status"] in ("queued", "running") for j in jobs)
         photo = storage.sidecar(settings.db_path, case["query"]) if case["kind"] == "image" else None
         return render(
@@ -255,6 +257,7 @@ def create_app(
             "linked_cases": [{"id": c["id"], "kind": c["kind"], "query": c["query"]} for c in profile.cases],
             "identifiers": profile.identifiers,
             "corroborated_sites": profile.corroborated,
+            "corroborated_breaches": profile.corroborated_breaches,
             "pivots": profile.pivots,
         }
         return JSONResponse(

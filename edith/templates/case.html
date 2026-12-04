@@ -66,9 +66,21 @@
 {% endif %}
 
 {% for module, items in groups.items() %}
+{% if module == 'leads' %}
+<section class="card">
+  <h2>{{ labels.get(module, module) }}</h2>
+  <p class="muted">Not checked by EDITH. Open them yourself; they don't count as evidence.</p>
+  {% for f in items %}
+    {% if f.data.candidates %}<p><strong>{{ f.site }}:</strong> {{ f.summary }} <span class="muted">(pivot buttons above)</span></p>{% endif %}
+  {% endfor %}
+  <div class="pivots">
+  {% for f in items if f.url %}<a class="chip" href="{{ f.url }}" rel="noopener noreferrer" target="_blank">{{ f.site }}</a>{% endfor %}
+  </div>
+</section>
+{% else %}
 <section class="card">
   <h2>{{ labels.get(module, module) }} <span class="muted">({{ items|length }})</span></h2>
-  {% if module == 'hibp' %}
+  {% if module in ('hibp', 'xposedornot') %}
   <p class="muted">Breach names and the types of data each one exposed. EDITH never fetches or shows the leaked data itself.</p>
   {% endif %}
   {% if module in ('image_metadata', 'image_geolocate') %}
@@ -82,7 +94,11 @@
         <td><span class="conf {{ f.effective }}">{{ f.effective }}</span>{% if f.corroborated %} <span class="pill ok" title="Also found by another tool">confirmed</span>{% endif %}</td>
         <td>{% if f.url %}<a href="{{ f.url }}" rel="noopener noreferrer" target="_blank">{{ f.site }}</a>{% else %}{{ f.site }}{% endif %}</td>
         <td>
-          {% if module == 'hibp' %}
+          {% if module == 'phoneinfo' %}
+            {{ f.summary }}
+            <div class="muted">Time zones: {{ f.data.time_zones|join(', ') or 'unknown' }}</div>
+            <div>{% for k, v in f.data.formats.items() %}<span class="chip">{{ v }}</span>{% endfor %}</div>
+          {% elif module in ('hibp', 'xposedornot') %}
             {{ f.data.breach_date }}{% if f.data.pwn_count %} · {{ "{:,}".format(f.data.pwn_count) }} accounts{% endif %}
             {% for fl in f.data.flags %} <span class="pill">{{ fl }}</span>{% endfor %}
             <div class="classes">Exposed: {% for c in f.data.data_classes %}<span class="chip">{{ c }}</span>{% endfor %}</div>
@@ -98,6 +114,7 @@
   </table>
   {% endif %}
 </section>
+{% endif %}
 {% endfor %}
 
 <section class="card">
