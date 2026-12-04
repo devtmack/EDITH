@@ -207,3 +207,43 @@ def test_module_on_with_any_backend(monkeypatch):
     monkeypatch.setattr(geoclip_prior, "installed", lambda: True)
     assert ImageGeolocateModule(geo=GeoSettings()).enabled(None)[0]
     assert not ImageGeolocateModule(geo=GeoSettings(geoclip=False)).enabled(None)[0]
+
+
+def test_geoclip_preload_at_startup(monkeypatch, settings):
+    from fastapi.testclient import TestClient
+
+    from edith.db import Database
+    from edith.web import create_app
+
+    loaded = []
+    monkeypatch.setenv("EDITH_GEOCLIP_PRELOAD", "true")
+    monkeypatch.setattr(geoclip_prior, "installed", lambda: True)
+    monkeypatch.setattr(geoclip_prior, "_model", lambda: loaded.append(1))
+    app = create_app(settings, db=Database(":memory:"), modules=[], inline_jobs=True)
+    with TestClient(app):
+        app.state.geoclip_preload.join(timeout=5)
+    assert loaded == [1]
+
+
+def test_geoclip_preload_off_by_default(monkeypatch, settings):
+    from fastapi.testclient import TestClient
+
+    from edith.db import Database
+    from edith.web import create_app
+
+    monkeypatch.delenv("EDITH_GEOCLIP_PRELOAD", raising=False)
+    monkeypatch.setattr(geoclip_prior, "installed", lambda: True)
+    monkeypatch.setattr(geoclip_prior, "_model", lambda: (_ for _ in ()).throw(AssertionError("loaded")))
+    app = create_app(settings, db=Database(":memory:"), modules=[], inline_jobs=True)
+    with TestClient(app):
+        pass
+    assert not hasattr(app.state, "geoclip_preload")
+
+
+def test_geoclip_preload_failure_is_quiet(monkeypatch):
+    def broken():
+        raise OSError("no weights")
+
+    monkeypatch.setattr(geoclip_prior, "installed", lambda: True)
+    monkeypatch.setattr(geoclip_prior, "_model", broken)
+    assert geoclip_prior.preload() is False

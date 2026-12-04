@@ -48,6 +48,8 @@ class GeoSettings:
     # GeoCLIP local model (pip install "edith[geoclip]"). Free, runs on your machine. On by
     # default; it only does anything once the package is installed.
     geoclip: bool = True
+    # Load GeoCLIP when the app starts rather than on the first photo.
+    geoclip_preload: bool = False
 
     upload_max_mb: int = 25
 
@@ -73,6 +75,7 @@ class GeoSettings:
             overpass_url=e("EDITH_OVERPASS_URL") or "https://overpass-api.de/api/interpreter",
             contact=e("EDITH_CONTACT") or "",
             geoclip=_bool(e("EDITH_GEOCLIP"), True),
+            geoclip_preload=_bool(e("EDITH_GEOCLIP_PRELOAD")),
             upload_max_mb=max(1, _int(e("EDITH_UPLOAD_MAX_MB"), 25)),
         )
 

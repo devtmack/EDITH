@@ -19,6 +19,7 @@ import importlib.util
 import logging
 import os
 import tempfile
+import threading
 from typing import Any
 
 from .geomath import haversine_km, tier_for_radius
@@ -26,6 +27,7 @@ from .scoring import Candidate, calibrate
 
 log = logging.getLogger(__name__)
 _MODEL = None
+_LOCK = threading.Lock()
 
 CLUSTER_KM = 100  # points closer than this are one candidate
 RADIUS_M = 150_000  # GeoCLIP is a region-level guess, not a street-level one
@@ -38,11 +40,30 @@ def installed() -> bool:
 
 def _model():
     global _MODEL
-    if _MODEL is None:
-        from geoclip import GeoCLIP  # type: ignore
+    with _LOCK:  # a preload thread and a first photo can race to load it
+        if _MODEL is None:
+            from geoclip import GeoCLIP  # type: ignore
 
-        _MODEL = GeoCLIP()
+            _MODEL = GeoCLIP()
     return _MODEL
+
+
+def preload() -> bool:
+    """Load the model now instead of on the first photo (EDITH_GEOCLIP_PRELOAD=true).
+
+    The first photo is then fast, and the model stays in memory. On an Oracle Always
+    Free A1 server that also keeps memory use up, one of the three things Oracle
+    looks at before it reclaims an idle server (see docs/DEPLOY.md).
+    """
+    if not installed():
+        return False
+    try:
+        _model()
+        log.info("GeoCLIP loaded")
+        return True
+    except Exception as e:
+        log.warning("GeoCLIP preload failed: %s", e)
+        return False
 
 
 def predict(image_bytes: bytes, top_k: int = 10, model: Any = None) -> list[dict]:

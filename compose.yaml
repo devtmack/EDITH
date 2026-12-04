@@ -1,0 +1,43 @@
+# EDITH on one server: the app plus a Cloudflare Tunnel connector.
+# Both use host networking so EDITH can stay bound to 127.0.0.1 (nothing listens on a
+# public port) and still trust the X-Forwarded-* headers cloudflared adds.
+# Secrets live in .env next to this file (never committed). See docs/DEPLOY.md.
+
+services:
+  edith:
+    build: .
+    image: edith:local
+    network_mode: host
+    env_file: .env
+    environment:
+      EDITH_DB_PATH: /data/edith.db
+      HF_HOME: /cache/huggingface
+      # Load GeoCLIP at startup so it stays in memory (helps with Oracle's idle rule).
+      EDITH_GEOCLIP_PRELOAD: "true"
+    volumes:
+      - ./data:/data
+      - edith-cache:/cache
+    restart: unless-stopped
+    logging:
+      driver: local
+      options:
+        max-size: 10m
+        max-file: "3"
+
+  cloudflared:
+    image: cloudflare/cloudflared:2026.12.0
+    network_mode: host
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?set TUNNEL_TOKEN in .env (docs/DEPLOY.md, step 6)}
+    depends_on:
+      - edith
+    restart: unless-stopped
+    logging:
+      driver: local
+      options:
+        max-size: 10m
+        max-file: "3"
+
+volumes:
+  edith-cache:
