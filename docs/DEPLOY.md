@@ -131,18 +131,24 @@ when, over 7 days, all three of these hold:
 - network use is under 20%,
 - memory use is under 20% (for A1, that is under about 2.4 GB of the 12 GB).
 
-All three have to be low, so keeping one up is enough. This setup turns on
-`EDITH_GEOCLIP_PRELOAD`, which loads the GeoCLIP model when EDITH starts and keeps it in
-memory. That also makes the first photo fast. The CI run on an ARM machine measured
-the running server at MEMORY_MEASURED with GeoCLIP loaded.
+All three have to be low for it to count as idle. EDITH on its own won't keep any of
+them up: it mostly sits waiting for you. In CI on an ARM machine, Docker counted the
+running server at about 0.6 GB of memory with GeoCLIP loaded (the model's weights are
+memory-mapped from disk, so they show up as file cache, not used memory), and CPU and
+network are near zero between searches. So assume Oracle could reclaim the server
+after a quiet week.
 
 Oracle's page does not say that upgrading to Pay As You Go exempts a server from this
-rule, so don't count on that. If the server does get reclaimed, the code is on GitHub
-and a new server is one setup run away; what would be lost is the case database. Copy
-it off now and then:
+rule, so don't count on that. This setup adds nothing that burns CPU or holds memory
+just to look busy, since that would be working around Oracle's rule.
+
+If the server does get reclaimed, the code is on GitHub and a new server is one setup
+run away. What would be lost is the case database and your `.env`, so copy them off
+now and then:
 
 ```bash
 scp -i ~/Downloads/ssh-key-*.key ubuntu@<server IP>:/opt/edith/data/edith.db ./edith-backup.db
+scp -i ~/Downloads/ssh-key-*.key ubuntu@<server IP>:/opt/edith/.env ./edith-backup.env
 ```
 
 ## Everyday commands
@@ -169,4 +175,11 @@ Ubuntu's cloud images install security updates on their own. Reboot now and then
   only fast-forwards and stops if it finds local changes.
 - Settings and secrets: `/opt/edith/.env` (not in git).
 - Cases: `/opt/edith/data/edith.db`.
-- GeoCLIP's downloaded weights: the `edith-cache` Docker volume.
+- GeoCLIP's downloaded weights: the `edith-cache` Docker volume (about 1.7 GB).
+
+## Speed
+
+Measured on a 4-core ARM machine in CI: GeoCLIP took about 11 seconds a photo once
+loaded. The free server has 2 cores, so expect roughly twice that. Compose loads GeoCLIP
+when EDITH starts (`EDITH_GEOCLIP_PRELOAD`) so the first photo doesn't also wait for the
+model to load. The Docker image is about 1.6 GB.

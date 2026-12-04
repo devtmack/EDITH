@@ -1,8 +1,5 @@
-"""Runs GeoCLIP once inside the EDITH container and reports memory use.
-
-The memory number matters on Oracle Always Free: an A1 server counts as idle (and can be
-reclaimed) only if CPU, network and memory all stay under 20% for 7 days.
-"""
+"""Runs GeoCLIP inside the EDITH container on ARM: checks the CPU-only PyTorch build,
+times a photo, and reports memory (docs/DEPLOY.md quotes these numbers)."""
 
 from __future__ import annotations
 

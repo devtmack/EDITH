@@ -12,7 +12,7 @@ services:
     environment:
       EDITH_DB_PATH: /data/edith.db
       HF_HOME: /cache/huggingface
-      # Load GeoCLIP at startup so it stays in memory (helps with Oracle's idle rule).
+      # Load GeoCLIP at startup so the first photo doesn't wait for the model.
       EDITH_GEOCLIP_PRELOAD: "true"
     volumes:
       - ./data:/data

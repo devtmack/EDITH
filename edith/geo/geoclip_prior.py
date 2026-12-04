@@ -51,9 +51,7 @@ def _model():
 def preload() -> bool:
     """Load the model now instead of on the first photo (EDITH_GEOCLIP_PRELOAD=true).
 
-    The first photo is then fast, and the model stays in memory. On an Oracle Always
-    Free A1 server that also keeps memory use up, one of the three things Oracle
-    looks at before it reclaims an idle server (see docs/DEPLOY.md).
+    The first photo then doesn't wait several seconds for the model to load.
     """
     if not installed():
         return False
