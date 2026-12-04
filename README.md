@@ -2,9 +2,9 @@
 
 Every Digital Identity, Traced Here. A personal, login-gated OSINT workbench.
 
-Type a username or an email. EDITH runs every lookup module that handles it in the
-background, saves the run as a case, scores each hit, cross-checks hits between tools
-and linked cases, and suggests the next identifiers to pivot on.
+Type a username or an email, or upload a photo. EDITH runs every lookup module that
+handles it in the background, saves the run as a case, scores each hit, cross-checks
+hits between tools and linked cases, and suggests the next identifiers to pivot on.
 
 ## Modules
 
@@ -14,6 +14,8 @@ and linked cases, and suggests the next identifiers to pivot on.
 | Accounts by email | email | [holehe](https://github.com/megadose/holehe) (GPL-3.0), ~120 sites' sign-up forms | free |
 | Gravatar profile | email | Gravatar public profile API | free |
 | Breach names | email | Have I Been Pwned API | paid key, off without one |
+| Photo metadata | photo | EXIF, GPS, XMP (incl. DJI drone), IPTC, read locally | free |
+| Photo geolocation | photo | Claude agent + OpenStreetMap (Nominatim, Overpass); optional Google Vision, Street View, Mapillary, GeoCLIP | Claude API key, off without one |
 
 Breach results list the breach name, date, size and the types of data it exposed
 (for example passwords, phone numbers, government IDs). EDITH never fetches, stores
@@ -36,6 +38,61 @@ or shows the leaked data itself: no passwords, hashes, cookies or stealer-log co
   reported each.
 - **Pivots.** Identifiers found but not yet searched (linked usernames, an email's
   local part) become one-click searches that open a linked case.
+
+## Photo geolocation
+
+Upload a photo on the home page (JPEG, PNG, WebP, TIFF; HEIC with `pip install ".[heic]"`).
+Two modules run:
+
+1. **Metadata** (always on, nothing leaves the server). GPS from EXIF or XMP, camera
+   and serial, capture time and UTC offset (derived from the GPS clock when the
+   camera didn't record one), city or country typed into IPTC/XMP, drone altitude and
+   heading, signs of editing, and file-name patterns (WhatsApp, Telegram, Pixel...).
+2. **Geolocation agent** (on with `ANTHROPIC_API_KEY`). Claude looks at the photo,
+   zooms into parts of it at full resolution, reads signs, language, road markings,
+   plate style, architecture, vegetation and shadows, then checks its guesses with
+   OpenStreetMap searches (place names, street names, Overpass feature queries) and
+   sun-angle maths. With `GOOGLE_MAPS_API_KEY` or `MAPILLARY_TOKEN` it can pull
+   street-level images to compare. Each candidate shows its reasoning, evidence,
+   map links and which searches backed it.
+
+If the file already has GPS, the agent is skipped to save money (set
+`EDITH_GEO_ALWAYS_AGENT=true` to have it check the picture against the GPS).
+There is also a command line: `python -m edith.geo photo.jpg [--metadata-only]`.
+
+**Confidence is capped by what was checked, not by what the model says.** A
+candidate no map search landed near is capped at 0.55, one independent source at
+0.80, two or more at 0.95. GPS in the file counts as 0.90 (0.70 if the file was
+edited). Street-level imagery only counts when the agent called it a strong match.
+
+**Prompt injection.** Text in the photo, metadata and every tool result are treated
+as evidence, not instructions. If the photo seems to address an AI, the agent flags
+it and the case page shows a warning.
+
+**What leaves the server.** Metadata reading: nothing. Agent: the photo, its
+metadata and your note go to Anthropic; place names and coordinates go to the
+OpenStreetMap servers (or your own instances via `EDITH_NOMINATIM_URL` /
+`EDITH_OVERPASS_URL`). Google Vision: the photo goes to Google, and web detection
+is a reverse image search. Street View and Mapillary: coordinates only.
+
+**Cost.** Claude Opus 5.5 is $4 per million input tokens and $20 per million output
+tokens, cache reads $0.20 (Anthropic's model docs, checked Dec 4, 2026). A run sends
+the photo and every step's history again, mostly from cache; the case page shows the
+tokens each run used. Google Vision and Street View are billed by Google per request;
+see their pricing pages before turning them on. Mapillary, OSM and GeoCLIP are free.
+
+**Accuracy, honestly.** Measured so far without an API key, so not the full agent:
+- Metadata: GPS read correctly on 42 of 42 sample photos from the
+  metadata-extractor test set (compared against that library's own output).
+- Pixels only, no tools: Claude read 35 of those photos with GPS stripped and
+  guessed. Within 1 km: 8/35 (23%), 25 km: 16/35 (46%), 200 km: 23/35 (66%),
+  750 km: 31/35 (89%), 2500 km: 33/35 (94%); median error 97 km. 11 of the 12
+  guesses it rated 0.5 or higher were within 25 km. Most exact hits were famous
+  landmarks, so this set flatters it. In one miss it read a street sign correctly
+  but guessed the wrong city, which is the case the OSM search tools are for.
+- The full agent with OSM tools has only been tested with a scripted stand-in for
+  Claude. Run `python -m edith.geo.eval manifest.csv --strip-gps --yes` on your own
+  photos with known locations once a key is set, to get a real number.
 
 ## Run it locally
 
@@ -83,8 +140,8 @@ so some sites may rate-limit a datacenter address; `EDITH_PROXY` can route them 
 Subclass `edith.modules.Module`, set `name`, `label` and `kinds` (the input types it
 accepts), return a `ModuleResult` of `Finding`s from `run`, and add it to
 `all_modules()`. Put names, usernames, emails, links and locations in a finding's
-`data` under those keys and cross-checking picks them up. Photo metadata and image
-geolocation are next and will add an `image` input kind.
+`data` under those keys and cross-checking picks them up. Photo modules take the
+`image` kind, whose query is the upload's SHA-256.
 
 ## Layout
 
@@ -95,6 +152,7 @@ edith/
   db.py          SQLite: cases, jobs, findings
   correlate.py   cross-checking, identity picture, pivots
   modules/       one file per lookup
+  geo/           photo metadata, geolocation agent, OSM and Google clients, scoring
   templates/     pages
 tests/
 ```

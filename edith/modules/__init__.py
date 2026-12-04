@@ -56,9 +56,12 @@ def all_modules() -> list[Module]:
     from .email_gravatar import GravatarModule
     from .email_hibp import HibpModule
     from .email_holehe import HoleheModule
+    from .image_geolocate import ImageGeolocateModule
+    from .image_metadata import ImageMetadataModule
     from .username_maigret import MaigretModule
 
-    return [MaigretModule(), HoleheModule(), GravatarModule(), HibpModule()]
+    return [MaigretModule(), HoleheModule(), GravatarModule(), HibpModule(),
+            ImageMetadataModule(), ImageGeolocateModule()]
 
 
 def modules_for(kind: str, modules: list[Module] | None = None) -> list[Module]:

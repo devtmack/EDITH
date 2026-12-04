@@ -45,3 +45,19 @@ th{color:var(--muted);font-weight:500}
 .classes{margin-top:4px}
 footer{text-align:center;color:var(--muted);font-size:12px;padding:24px}
 @media (max-width:640px){.search{flex-direction:column}.tag{display:none}}
+.upload{display:flex;gap:8px;flex-wrap:wrap}
+.upload input[type=file]{flex:1 1 240px}
+.upload input[name=note]{flex:2 1 280px}
+.small{font-size:13px}
+.warn{color:var(--amber)}
+.photo img{max-width:100%;max-height:70vh;display:block;margin:0 auto 8px;border-radius:6px}
+.geo-cand{border-top:1px solid var(--line);padding:10px 0}
+.geo-cand:first-of-type{border-top:0}
+.geo-cand .row{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.geo-cand p{margin:6px 0}
+.evidence{margin:6px 0 6px 18px;padding:0}
+.links{font-size:13px;margin-top:4px}
+.kv th{width:35%;color:var(--muted);font-weight:400}
+details{margin-top:8px}
+pre{white-space:pre-wrap;word-break:break-word;background:#0d131a;padding:6px;border-radius:6px;font-size:12px;max-height:240px;overflow:auto}
+.trace li{margin-bottom:8px}

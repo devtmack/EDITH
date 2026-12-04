@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
+import io
 import json
 import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, Form, HTTPException, Request
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from PIL import Image
 from starlette.middleware.sessions import SessionMiddleware
 
 from . import __version__
@@ -18,7 +20,10 @@ from .auth import LoginThrottle, verify_password
 from .config import Settings
 from .correlate import build_profile, effective_confidence
 from .db import Database
-from .inputs import KINDS, InvalidQuery, detect_kind, normalize
+from .geo import storage
+from .geo.config import GeoSettings
+from .geo.metadata import open_oriented
+from .inputs import KINDS, TEXT_KINDS, InvalidQuery, detect_kind, normalize
 from .jobs import JobRunner
 from .modules import Module, all_modules, modules_for
 
@@ -54,7 +59,15 @@ def create_app(
     app = FastAPI(title="EDITH", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.state.db, app.state.runner, app.state.settings = db, runner, settings
     templates = Jinja2Templates(directory=str(HERE / "templates"))
-    templates.env.globals.update(version=__version__, kinds=KINDS)
+    templates.env.globals.update(version=__version__, kinds=KINDS, text_kinds=TEXT_KINDS)
+
+    def case_title(case: dict) -> str:
+        if case.get("kind") == "image":
+            name = storage.sidecar(settings.db_path, case["query"]).get("filename")
+            return name or f"photo {case['query'][:12]}"
+        return case.get("query", "")
+
+    templates.env.globals.update(case_title=case_title)
     app.mount("/static", StaticFiles(directory=str(HERE / "static")), name="static")
 
     @app.middleware("http")
@@ -98,6 +111,9 @@ def create_app(
         if not expected or not secrets.compare_digest(expected, token or ""):
             raise HTTPException(status_code=403, detail="Form expired, reload the page and try again")
 
+    def module_status() -> list:
+        return [(m, *m.enabled(settings)) for m in modules]
+
     def render(request: Request, name: str, status: int = 200, **ctx) -> HTMLResponse:
         ctx.setdefault("csrf", csrf_token(request))
         return templates.TemplateResponse(request, name, ctx, status_code=status)
@@ -136,10 +152,7 @@ def create_app(
 
     @app.get("/", response_class=HTMLResponse)
     def home(request: Request):
-        status = [
-            (m, *m.enabled(settings)) for m in modules
-        ]
-        return render(request, "home.html", cases=db.list_cases(), modules=status, error=None)
+        return render(request, "home.html", cases=db.list_cases(), modules=module_status(), error=None)
 
     @app.post("/search")
     def search(
@@ -153,10 +166,11 @@ def create_app(
         if kind == "auto":
             kind = detect_kind(query)
         try:
+            if kind not in TEXT_KINDS:
+                raise InvalidQuery("Photos are added with the upload form.")
             q = normalize(kind, query)
         except InvalidQuery as e:
-            status = [(m, *m.enabled(settings)) for m in modules]
-            return render(request, "home.html", 400, cases=db.list_cases(), modules=status, error=str(e))
+            return render(request, "home.html", 400, cases=db.list_cases(), modules=module_status(), error=str(e))
         if not modules_for(kind, modules):
             raise HTTPException(400, "No modules handle that search type yet")
         if parent_id is not None and not db.get_case(parent_id):
@@ -164,6 +178,35 @@ def create_app(
         case_id = db.create_case(kind, q, parent_id)
         runner.submit_case(case_id, kind, q)
         return RedirectResponse(f"/cases/{case_id}", status_code=303)
+
+    @app.post("/locate")
+    async def locate(request: Request, file: UploadFile = File(...), note: str = Form(""), csrf: str = Form("")):
+        check_csrf(request, csrf)
+        max_mb = GeoSettings.from_env().upload_max_mb
+        data = await file.read(max_mb * 1024 * 1024 + 1)
+        try:
+            sha = storage.save(settings.db_path, data, file.filename or "", note, max_mb)
+        except storage.UploadError as e:
+            return render(request, "home.html", 400, cases=db.list_cases(), modules=module_status(),
+                          image_error=str(e), error=None)
+        case_id = db.create_case("image", sha)
+        if note.strip():
+            db.set_note(case_id, note.strip()[:5000])
+        runner.submit_case(case_id, "image", sha)
+        return RedirectResponse(f"/cases/{case_id}", status_code=303)
+
+    @app.get("/images/{sha}.jpg")
+    def image_preview(sha: str):
+        """A JPEG preview, turned upright and capped at 1600 px, of a photo you uploaded."""
+        try:
+            data, _ = storage.load(settings.db_path, sha)
+        except storage.UploadError:
+            raise HTTPException(404, "No such image")
+        img = open_oriented(data).convert("RGB")
+        img.thumbnail((1600, 1600), Image.LANCZOS)
+        buf = io.BytesIO()
+        img.save(buf, "JPEG", quality=85)
+        return Response(buf.getvalue(), media_type="image/jpeg")
 
     def load_case(case_id: int) -> dict:
         case = db.get_case(case_id)
@@ -185,9 +228,11 @@ def create_app(
         for items in groups.values():
             items.sort(key=lambda f: (order[f["effective"]], f["site"].lower()))
         active = any(j["status"] in ("queued", "running") for j in jobs)
+        photo = storage.sidecar(settings.db_path, case["query"]) if case["kind"] == "image" else None
         return render(
             request,
             "case.html",
+            photo=photo,
             case=case,
             jobs=jobs,
             groups=groups,
@@ -235,8 +280,10 @@ def create_app(
     @app.post("/cases/{case_id}/delete")
     def case_delete(request: Request, case_id: int, csrf: str = Form("")):
         check_csrf(request, csrf)
-        load_case(case_id)
+        case = load_case(case_id)
         db.delete_case(case_id)
+        if case["kind"] == "image" and not db.cases_with_query("image", case["query"]):
+            storage.delete(settings.db_path, case["query"])
         return RedirectResponse("/", status_code=303)
 
     return app

@@ -11,7 +11,9 @@ USERNAME_RE = re.compile(r"^[^\s/\\?#&%<>\"'`]{1,64}$")
 KINDS = {
     "username": "Username",
     "email": "Email",
+    "image": "Photo",
 }
+TEXT_KINDS = ("username", "email")
 
 
 class InvalidQuery(ValueError):

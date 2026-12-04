@@ -1,9 +1,9 @@
 {% extends "base.html" %}
 {% block head %}{% if active %}<meta http-equiv="refresh" content="5">{% endif %}{% endblock %}
-{% block title %}{{ case.query }} · EDITH{% endblock %}
+{% block title %}{{ case_title(case) }} · EDITH{% endblock %}
 {% block body %}
 <section class="card">
-  <h1><span class="muted">{{ kinds.get(case.kind, case.kind) }}</span> {{ case.query }}</h1>
+  <h1><span class="muted">{{ kinds.get(case.kind, case.kind) }}</span> {{ case_title(case) }}</h1>
   <p class="muted">Case #{{ case.id }} · started {{ case.created_at }} UTC
     {% if case.parent_id %} · pivoted from <a href="/cases/{{ case.parent_id }}">#{{ case.parent_id }}</a>{% endif %}
     {% if active %} · <span class="pill running">running, page refreshes</span>{% endif %}</p>
@@ -19,7 +19,17 @@
   </div>
 </section>
 
-{% if profile.identifiers or profile.pivots or profile.cases|length > 1 %}
+{% if case.kind == 'image' %}
+<section class="card photo">
+  <img src="/images/{{ case.query }}.jpg" alt="Uploaded photo">
+  <p class="muted">SHA-256 {{ case.query }}{% if photo and photo.uploaded %} · uploaded {{ photo.uploaded }} UTC{% endif %}</p>
+  {% for module, items in groups.items() %}{% for f in items %}{% if f.data.agent and f.data.agent.injection_warning %}
+  <p class="warn"><strong>Possible prompt injection in the photo:</strong> {{ f.data.agent.injection_warning }}. The agent was told to ignore it; check the result with extra care.</p>
+  {% endif %}{% endfor %}{% endfor %}
+</section>
+{% endif %}
+
+{% if case.kind != 'image' and (profile.identifiers or profile.pivots or profile.cases|length > 1) %}
 <section class="card">
   <h2>Identity picture</h2>
   {% if profile.cases|length > 1 %}
@@ -61,6 +71,9 @@
   {% if module == 'hibp' %}
   <p class="muted">Breach names and the types of data each one exposed. EDITH never fetches or shows the leaked data itself.</p>
   {% endif %}
+  {% if module in ('image_metadata', 'image_geolocate') %}
+  {% include "_geo.html" %}
+  {% else %}
   <table class="findings">
     <thead><tr><th>Confidence</th><th>Site</th><th>Details</th></tr></thead>
     <tbody>
@@ -83,6 +96,7 @@
     {% endfor %}
     </tbody>
   </table>
+  {% endif %}
 </section>
 {% endfor %}
 
