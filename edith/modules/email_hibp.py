@@ -1,0 +1,101 @@
+"""Breach names for an email from Have I Been Pwned (paid API key).
+
+Shows which known breaches an email appears in and what kinds of data each
+breach exposed. It never fetches or stores passwords, cookies or log contents;
+HIBP's API doesn't return them either.
+
+Off unless HIBP_API_KEY is set.
+"""
+
+from __future__ import annotations
+
+import re
+import time
+from urllib.parse import quote
+
+import httpx
+
+from . import Finding, Module, ModuleResult
+
+API = "https://haveibeenpwned.com/api/v3/breachedaccount/{}"
+_TAG_RE = re.compile(r"<[^>]+>")
+
+
+def rate_breach(b: dict) -> str:
+    if b.get("IsFabricated") or b.get("IsSpamList"):
+        return "low"
+    return "high" if b.get("IsVerified") else "medium"
+
+
+def findings_from_breaches(breaches: list[dict]) -> ModuleResult:
+    findings = []
+    for b in sorted(breaches, key=lambda x: x.get("BreachDate") or "", reverse=True):
+        classes = list(b.get("DataClasses") or [])
+        flags = [
+            label
+            for key, label in (
+                ("IsVerified", "verified"),
+                ("IsFabricated", "fabricated"),
+                ("IsSpamList", "spam list"),
+                ("IsSensitive", "sensitive"),
+                ("IsStealerLog", "stealer log"),
+                ("IsRetired", "retired"),
+            )
+            if b.get(key)
+        ]
+        domain = (b.get("Domain") or "").lower()
+        findings.append(
+            Finding(
+                site=b.get("Title") or b.get("Name") or "Unknown breach",
+                url=f"https://haveibeenpwned.com/PwnedWebsites#{quote(b.get('Name') or '')}",
+                confidence=rate_breach(b),
+                summary=f"{b.get('BreachDate', '?')}: {', '.join(classes[:6])}",
+                data={
+                    "domain": domain,
+                    "breach": b.get("Name"),
+                    "breach_date": b.get("BreachDate"),
+                    "pwn_count": b.get("PwnCount"),
+                    "data_classes": classes,
+                    "flags": flags,
+                    "description": _TAG_RE.sub("", b.get("Description") or "").strip(),
+                },
+            )
+        )
+    return ModuleResult(
+        findings=findings,
+        stats={"breaches": len(findings)},
+        message=f"In {len(findings)} known breach{'es' if len(findings) != 1 else ''}",
+    )
+
+
+class HibpModule(Module):
+    name = "hibp"
+    label = "Breach names (Have I Been Pwned)"
+    kinds = ("email",)
+    description = "Which known data breaches this email appears in. Names and dates only."
+
+    def enabled(self, settings) -> tuple[bool, str]:
+        if not settings.hibp_api_key:
+            return False, "Off: no HIBP_API_KEY set"
+        return True, ""
+
+    def run(self, query: str, settings, client: httpx.Client | None = None) -> ModuleResult:
+        own = client is None
+        client = client or httpx.Client(timeout=20, proxy=settings.proxy)
+        headers = {"hibp-api-key": settings.hibp_api_key or "", "User-Agent": "EDITH-OSINT"}
+        url = API.format(quote(query, safe=""))
+        try:
+            for attempt in range(3):
+                r = client.get(url, params={"truncateResponse": "false"}, headers=headers)
+                if r.status_code != 429 or attempt == 2:
+                    break
+                time.sleep(min(float(r.headers.get("retry-after", "2") or 2), 10))
+        finally:
+            if own:
+                client.close()
+        if r.status_code == 404:
+            return ModuleResult(stats={"breaches": 0}, message="Not in any known breach")
+        if r.status_code == 401:
+            raise RuntimeError("HIBP rejected the API key (401)")
+        r.raise_for_status()
+        return findings_from_breaches(r.json())

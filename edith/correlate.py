@@ -1,0 +1,118 @@
+"""Cross-check findings across modules and linked cases.
+
+- Collects names, usernames, emails, links and locations seen anywhere in a case
+  and its linked (pivot) cases, with how many independent sources reported each.
+- Marks a site "corroborated" when two different modules (for example Maigret on
+  a username and holehe on a linked email) both found an account on it, and
+  raises that hit's confidence one level.
+- Suggests pivots: identifiers not searched yet.
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from dataclasses import dataclass, field
+from urllib.parse import urlparse
+
+from .db import Database
+from .inputs import EMAIL_RE, USERNAME_RE
+
+_UP = {"low": "medium", "medium": "high", "high": "high"}
+
+
+def case_tree(db: Database, case_id: int) -> list[dict]:
+    """The case, its ancestors' root, and every linked case under that root."""
+    case = db.get_case(case_id)
+    if not case:
+        return []
+    root = case
+    seen = {root["id"]}
+    while root.get("parent_id") and root["parent_id"] not in seen:
+        parent = db.get_case(root["parent_id"])
+        if not parent:
+            break
+        seen.add(parent["id"])
+        root = parent
+    out, stack = [], [root]
+    visited: set[int] = set()
+    while stack:
+        c = stack.pop()
+        if c["id"] in visited:
+            continue
+        visited.add(c["id"])
+        out.append(c)
+        stack.extend(reversed(db.child_cases(c["id"])))
+    return out
+
+
+def _domain(f: dict) -> str:
+    d = (f["data"].get("domain") or "").lower().removeprefix("www.")
+    if not d and f.get("url"):
+        d = urlparse(f["url"]).netloc.lower().removeprefix("www.")
+    return d
+
+
+@dataclass
+class Profile:
+    cases: list[dict] = field(default_factory=list)
+    identifiers: dict[str, list[tuple[str, int]]] = field(default_factory=dict)
+    corroborated: dict[str, list[str]] = field(default_factory=dict)
+    pivots: list[tuple[str, str]] = field(default_factory=list)
+
+
+def build_profile(db: Database, case_id: int) -> Profile:
+    cases = case_tree(db, case_id)
+    searched = {(c["kind"], c["query"].lower()) for c in cases}
+    sources: dict[str, dict[str, set]] = {
+        k: defaultdict(set) for k in ("names", "usernames", "emails", "links", "locations")
+    }
+    domain_sources: dict[str, set] = defaultdict(set)
+
+    for c in cases:
+        for f in db.findings_for(c["id"]):
+            src = (f["module"], c["id"])
+            if f["module"] != "hibp":  # a breach is not an account
+                d = _domain(f)
+                if d:
+                    domain_sources[d].add(src)
+            for key in sources:
+                for v in f["data"].get(key) or []:
+                    v = str(v).strip()
+                    if v:
+                        sources[key][v].add((f["module"], f["site"]))
+
+    identifiers = {
+        k: sorted(((v, len(s)) for v, s in vals.items()), key=lambda x: (-x[1], x[0].lower()))
+        for k, vals in sources.items()
+        if vals
+    }
+    corroborated = {
+        d: sorted({m for m, _ in s})
+        for d, s in domain_sources.items()
+        if len({m for m, _ in s}) >= 2
+    }
+
+    pivots: list[tuple[str, str]] = []
+    for v, _n in identifiers.get("usernames", []):
+        if USERNAME_RE.match(v) and ("username", v.lower()) not in searched:
+            pivots.append(("username", v))
+    for v, _n in identifiers.get("emails", []):
+        if EMAIL_RE.match(v) and ("email", v.lower()) not in searched:
+            pivots.append(("email", v))
+    for c in cases:  # an email's local part is often reused as a username
+        if c["kind"] == "email":
+            local = c["query"].split("@", 1)[0]
+            if USERNAME_RE.match(local) and ("username", local.lower()) not in searched:
+                if ("username", local) not in pivots:
+                    pivots.append(("username", local))
+    return Profile(cases=cases, identifiers=identifiers, corroborated=corroborated, pivots=pivots[:20])
+
+
+def effective_confidence(finding: dict, profile: Profile) -> tuple[str, bool]:
+    """(confidence after cross-checking, whether it was corroborated)."""
+    if finding["module"] == "hibp":
+        return finding["confidence"], False
+    d = _domain(finding)
+    if d in profile.corroborated:
+        return _UP[finding["confidence"]], True
+    return finding["confidence"], False
