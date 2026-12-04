@@ -16,7 +16,9 @@ KINDS = {
     "email": "Email",
     "phone": "Phone number",
     "name": "Full name",
+    "image": "Photo",
 }
+TEXT_KINDS = ("username", "email", "phone", "name")
 
 
 class InvalidQuery(ValueError):

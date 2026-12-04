@@ -61,6 +61,8 @@ def all_modules() -> list[Module]:
     from .email_hibp import HibpModule
     from .email_holehe import HoleheModule
     from .email_xposedornot import XposedOrNotModule
+    from .image_geolocate import ImageGeolocateModule
+    from .image_metadata import ImageMetadataModule
     from .leads import LeadsModule
     from .name_github import GithubNameModule
     from .phone_info import PhoneInfoModule
@@ -77,6 +79,8 @@ def all_modules() -> list[Module]:
         TwilioLookupModule(),
         GithubNameModule(),
         LeadsModule(),
+        ImageMetadataModule(),
+        ImageGeolocateModule(),
     ]
 
 

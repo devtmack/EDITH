@@ -115,6 +115,10 @@ class Database:
             rows = c.execute("SELECT * FROM cases WHERE parent_id=? ORDER BY id", (case_id,))
             return [dict(r) for r in rows.fetchall()]
 
+    def cases_with_query(self, kind: str, query: str) -> int:
+        with self.tx() as c:
+            return c.execute("SELECT COUNT(*) FROM cases WHERE kind=? AND query=?", (kind, query)).fetchone()[0]
+
     def delete_case(self, case_id: int) -> None:
         with self.tx() as c:
             c.execute("PRAGMA foreign_keys = ON")

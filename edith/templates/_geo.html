@@ -1,0 +1,75 @@
+{# Findings from the photo modules. `items` and `module` come from case.html. #}
+{% for f in items %}
+{% set d = f.data %}
+{% if d.kind == 'geo_candidate' %}
+<div class="geo-cand">
+  <div class="row">
+    <span class="conf {{ f.effective }}">{{ f.effective }}</span>
+    <strong>{{ f.site }}</strong>
+    <span class="muted">{{ f.summary }}</span>
+  </div>
+  <div class="links">
+    {% if f.url is weblink %}<a href="{{ f.url }}" rel="noopener noreferrer" target="_blank">OpenStreetMap</a>{% endif %}
+    · <a href="https://www.google.com/maps/search/?api=1&amp;query={{ '%.6f'|format(d.lat) }},{{ '%.6f'|format(d.lon) }}" rel="noopener noreferrer" target="_blank">Google Maps</a>
+    {% if d.tier %}· <span class="pill">{{ d.tier }}</span>{% endif %}
+  </div>
+  {% if d.reasoning %}<p>{{ d.reasoning }}</p>{% endif %}
+  {% if d.evidence %}<ul class="evidence">{% for e in d.evidence %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+  <p class="muted small">
+    {% if d.verified_by %}Checked against: {{ d.verified_by|join('; ') }}.{% else %}Not confirmed by any map search, so confidence is capped at 0.55.{% endif %}
+    {% if d.stated_confidence and d.stated_confidence > d.confidence + 0.001 %} The model said {{ '%.2f'|format(d.stated_confidence) }}; capped to {{ '%.2f'|format(d.confidence) }} by the checks above.{% endif %}
+    {% if d.visual_match and d.visual_match != 'none' %} Street-level comparison: {{ d.visual_match }} match.{% endif %}
+  </p>
+</div>
+{% elif d.kind == 'geo_text' %}
+<div class="geo-cand"><strong>{{ f.site }}</strong> <span class="muted">{{ f.summary }}</span>
+  <p class="muted small">Typed into the file by a person or an app. Easy to edit, so treat as a lead.</p></div>
+{% elif d.kind == 'geo_metadata' %}
+{% set m = d.metadata %}
+<div class="geo-cand">
+  <strong>{{ f.site }}</strong> <span class="muted">{{ f.summary }}</span>
+  {% if m.clues %}<ul class="evidence">{% for c in m.clues %}<li>{{ c }}</li>{% endfor %}</ul>{% endif %}
+  {% for w in m.warnings %}<p class="warn small">{{ w }}</p>{% endfor %}
+  {% if m.tags %}
+  <details><summary>All readable tags</summary>
+    <table class="kv">{% for k, v in m.tags.items() %}<tr><th>{{ k }}</th><td>{{ v }}</td></tr>{% endfor %}
+    {% if m.gps %}{% for k, v in m.gps.items() if v is not none %}<tr><th>gps.{{ k }}</th><td>{{ v }}</td></tr>{% endfor %}{% endif %}
+    {% for k, v in m.drone.items() %}<tr><th>drone.{{ k }}</th><td>{{ v }}</td></tr>{% endfor %}
+    </table>
+  </details>
+  {% endif %}
+</div>
+{% elif d.kind == 'geo_agent' %}
+{% set a = d.agent or {} %}
+<div class="geo-cand">
+  <strong>{{ f.site }}</strong>
+  <p>{{ f.summary }}</p>
+  {% if d.used %}<p class="muted small">Used: {{ d.used|join(", ") }}</p>{% endif %}
+  {% if a.backend == 'gemini' %}<p class="warn small">This photo was sent to Google Gemini. On a free-tier key, Google says content is used to improve its products.</p>{% endif %}
+  {% for s in d.skipped %}<p class="muted small">{{ s }}</p>{% endfor %}
+  {% if a.clues %}
+  <h3>Clues</h3>
+  <table class="kv">{% for c in a.clues %}<tr><th>{{ c.clue }}</th><td>{{ c.points_to }}</td></tr>{% endfor %}</table>
+  {% endif %}
+  {% if d.vision and not d.vision.error %}
+  <details><summary>Google Vision</summary>
+    {% for lm in d.vision.landmarks %}<div>Landmark: {{ lm.name }} ({{ lm.score }})</div>{% endfor %}
+    {% for lg in d.vision.logos %}<div>Logo: {{ lg.name }} ({{ lg.score }})</div>{% endfor %}
+    {% if d.vision.text %}<pre>{{ d.vision.text }}</pre>{% endif %}
+    {% if d.vision.web and d.vision.web.pages %}<div>Pages with this image:</div><ul>{% for p in d.vision.web.pages %}<li>{% if p.url is weblink %}<a href="{{ p.url }}" rel="noopener noreferrer" target="_blank">{{ p.title or p.url }}</a>{% else %}{{ p.title or p.url }}{% endif %}</li>{% endfor %}</ul>{% endif %}
+  </details>
+  {% elif d.vision and d.vision.error %}<p class="muted small">{{ d.vision.error }}</p>{% endif %}
+  {% if d.geoclip %}
+  <details><summary>GeoCLIP's top points</summary>
+    <table class="kv">{% for pt in d.geoclip %}<tr><th>{{ pt.lat }}, {{ pt.lon }}</th><td>{{ pt.p }}</td></tr>{% endfor %}</table>
+  </details>
+  {% endif %}
+  {% if a.trace %}
+  <details><summary>Every search the agent ran ({{ a.trace|length }})</summary>
+    <ol class="trace">{% for t in a.trace %}<li><code>{{ t.tool }}</code> {{ t.input|tojson }}<pre>{{ t.result[:1500] }}</pre></li>{% endfor %}</ol>
+  </details>
+  {% endif %}
+  {% if a.usage %}<p class="muted small">{{ a.turns }} steps · {{ a.usage.input_tokens }} input tokens{% if a.usage.cache_read_input_tokens %} ({{ a.usage.cache_read_input_tokens }} from cache){% endif %} · {{ a.usage.output_tokens }} output tokens{% if a.stopped %} · ended: {{ a.stopped }}{% endif %}</p>{% endif %}
+</div>
+{% endif %}
+{% endfor %}

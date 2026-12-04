@@ -19,10 +19,14 @@ dependencies = [
   "holehe>=1.61",
   "trio>=0.22",
   "phonenumbers>=8.13",
+  "pillow>=10.3",
+  "anthropic>=2.17",
 ]
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
+heic = ["pillow-heif>=0.16"]
+geoclip = ["geoclip>=1.2"]
 
 [project.scripts]
 edith = "edith.__main__:main"
