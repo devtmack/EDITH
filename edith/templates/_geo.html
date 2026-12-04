@@ -9,7 +9,7 @@
     <span class="muted">{{ f.summary }}</span>
   </div>
   <div class="links">
-    <a href="{{ f.url }}" rel="noopener noreferrer" target="_blank">OpenStreetMap</a>
+    {% if f.url is weblink %}<a href="{{ f.url }}" rel="noopener noreferrer" target="_blank">OpenStreetMap</a>{% endif %}
     · <a href="https://www.google.com/maps/search/?api=1&amp;query={{ '%.6f'|format(d.lat) }},{{ '%.6f'|format(d.lon) }}" rel="noopener noreferrer" target="_blank">Google Maps</a>
     {% if d.tier %}· <span class="pill">{{ d.tier }}</span>{% endif %}
   </div>
@@ -56,7 +56,7 @@
     {% for lm in d.vision.landmarks %}<div>Landmark: {{ lm.name }} ({{ lm.score }})</div>{% endfor %}
     {% for lg in d.vision.logos %}<div>Logo: {{ lg.name }} ({{ lg.score }})</div>{% endfor %}
     {% if d.vision.text %}<pre>{{ d.vision.text }}</pre>{% endif %}
-    {% if d.vision.web and d.vision.web.pages %}<div>Pages with this image:</div><ul>{% for p in d.vision.web.pages %}<li><a href="{{ p.url }}" rel="noopener noreferrer" target="_blank">{{ p.title or p.url }}</a></li>{% endfor %}</ul>{% endif %}
+    {% if d.vision.web and d.vision.web.pages %}<div>Pages with this image:</div><ul>{% for p in d.vision.web.pages %}<li>{% if p.url is weblink %}<a href="{{ p.url }}" rel="noopener noreferrer" target="_blank">{{ p.title or p.url }}</a>{% else %}{{ p.title or p.url }}{% endif %}</li>{% endfor %}</ul>{% endif %}
   </details>
   {% elif d.vision and d.vision.error %}<p class="muted small">{{ d.vision.error }}</p>{% endif %}
   {% if d.geoclip %}

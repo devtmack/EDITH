@@ -68,6 +68,8 @@ def create_app(
         return case.get("query", "")
 
     templates.env.globals.update(case_title=case_title)
+    # Links come from third-party data: only ever render http(s) ones as links.
+    templates.env.tests["weblink"] = lambda u: isinstance(u, str) and u.lower().startswith(("https://", "http://"))
     app.mount("/static", StaticFiles(directory=str(HERE / "static")), name="static")
 
     @app.middleware("http")
@@ -133,7 +135,7 @@ def create_app(
         check_csrf(request, csrf)
         if throttle.locked():
             return render(request, "login.html", 429, error="Too many tries. Wait a few minutes.")
-        ok = secrets.compare_digest(username.strip(), settings.username) & verify_password(
+        ok = secrets.compare_digest(username.strip().encode(), settings.username.encode()) & verify_password(
             password, settings.password_hash
         )
         if not ok:

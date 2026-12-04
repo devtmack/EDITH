@@ -40,7 +40,7 @@
     {% for key, label in [('names','Names'),('usernames','Usernames'),('emails','Emails'),('locations','Locations'),('links','Linked pages')] %}
       {% if profile.identifiers.get(key) %}
       <dt>{{ label }}</dt>
-      <dd>{% for v, n in profile.identifiers[key][:25] %}<span class="chip">{% if key == 'links' %}<a href="{{ v }}" rel="noopener noreferrer" target="_blank">{{ v }}</a>{% else %}{{ v }}{% endif %}{% if n > 1 %} <b>×{{ n }}</b>{% endif %}</span>{% endfor %}</dd>
+      <dd>{% for v, n in profile.identifiers[key][:25] %}<span class="chip">{% if key == 'links' and v is weblink %}<a href="{{ v }}" rel="noopener noreferrer" target="_blank">{{ v }}</a>{% else %}{{ v }}{% endif %}{% if n > 1 %} <b>×{{ n }}</b>{% endif %}</span>{% endfor %}</dd>
       {% endif %}
     {% endfor %}
     {% if profile.corroborated %}
@@ -74,7 +74,7 @@
     {% if f.data.candidates %}<p><strong>{{ f.site }}:</strong> {{ f.summary }} <span class="muted">(pivot buttons above)</span></p>{% endif %}
   {% endfor %}
   <div class="pivots">
-  {% for f in items if f.url %}<a class="chip" href="{{ f.url }}" rel="noopener noreferrer" target="_blank">{{ f.site }}</a>{% endfor %}
+  {% for f in items if f.url is weblink %}<a class="chip" href="{{ f.url }}" rel="noopener noreferrer" target="_blank">{{ f.site }}</a>{% endfor %}
   </div>
 </section>
 {% else %}
@@ -92,7 +92,7 @@
     {% for f in items %}
       <tr>
         <td><span class="conf {{ f.effective }}">{{ f.effective }}</span>{% if f.corroborated %} <span class="pill ok" title="Also found by another tool">confirmed</span>{% endif %}</td>
-        <td>{% if f.url %}<a href="{{ f.url }}" rel="noopener noreferrer" target="_blank">{{ f.site }}</a>{% else %}{{ f.site }}{% endif %}</td>
+        <td>{% if f.url is weblink %}<a href="{{ f.url }}" rel="noopener noreferrer" target="_blank">{{ f.site }}</a>{% else %}{{ f.site }}{% endif %}</td>
         <td>
           {% if module == 'phoneinfo' %}
             {{ f.summary }}

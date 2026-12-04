@@ -60,3 +60,9 @@ def test_config_problems_block_start():
 
     with pytest.raises(RuntimeError):
         create_app(Settings())
+
+
+def test_non_ascii_username_is_just_wrong(client):
+    tok = csrf_from(client.get("/login").text)
+    r = client.post("/login", data={"username": "tylér", "password": "x", "csrf": tok})
+    assert r.status_code == 401

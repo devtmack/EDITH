@@ -64,6 +64,8 @@ class JobRunner:
                 return
             try:
                 self._run(*item)
+            except Exception:  # e.g. the case was deleted mid-run; keep the worker alive
+                log.warning("job %s could not be saved: %s", item[0], traceback.format_exc())
             finally:
                 self._q.task_done()
 
