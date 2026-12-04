@@ -70,10 +70,12 @@ class JobRunner:
     def _run(self, job_id: int, case_id: int, module: Module, query: str, kind: str) -> None:
         self.db.start_job(job_id)
         try:
+            extra: dict = {}
             if module.wants_kind:
-                result = module.run(query, self.settings, kind=kind)
-            else:
-                result = module.run(query, self.settings)
+                extra["kind"] = kind
+            if module.wants_cache:
+                extra["cache"] = self.db
+            result = module.run(query, self.settings, **extra)
         except Exception as e:  # a module failing must never take the worker down
             log.warning("module %s failed: %s", module.name, traceback.format_exc())
             self.db.finish_job(job_id, "failed", f"{type(e).__name__}: {e}"[:500])

@@ -212,6 +212,7 @@ def create_app(
             "linked_cases": [{"id": c["id"], "kind": c["kind"], "query": c["query"]} for c in profile.cases],
             "identifiers": profile.identifiers,
             "corroborated_sites": profile.corroborated,
+            "corroborated_breaches": profile.corroborated_breaches,
             "pivots": profile.pivots,
         }
         return JSONResponse(

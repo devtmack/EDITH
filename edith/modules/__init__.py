@@ -46,6 +46,7 @@ class Module:
     kinds: tuple[str, ...] = ()
     description: str = ""
     wants_kind: bool = False  # run() also receives kind=... (modules handling several kinds)
+    wants_cache: bool = False  # run() also receives cache=<Database> for cache_get/cache_set
 
     def enabled(self, settings: "Settings") -> tuple[bool, str]:
         """Return (enabled, reason-if-not)."""
@@ -59,6 +60,7 @@ def all_modules() -> list[Module]:
     from .email_gravatar import GravatarModule
     from .email_hibp import HibpModule
     from .email_holehe import HoleheModule
+    from .email_xposedornot import XposedOrNotModule
     from .leads import LeadsModule
     from .name_github import GithubNameModule
     from .phone_info import PhoneInfoModule
@@ -69,6 +71,7 @@ def all_modules() -> list[Module]:
         MaigretModule(),
         HoleheModule(),
         GravatarModule(),
+        XposedOrNotModule(),
         HibpModule(),
         PhoneInfoModule(),
         TwilioLookupModule(),

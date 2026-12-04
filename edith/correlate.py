@@ -5,11 +5,14 @@
 - Marks a site "corroborated" when two different modules (for example Maigret on
   a username and holehe on a linked email) both found an account on it, and
   raises that hit's confidence one level.
+- Marks a breach "confirmed" when two breach sources (XposedOrNot and paid
+  HIBP) both list the email in it, and raises its confidence one level.
 - Suggests pivots: identifiers not searched yet.
 """
 
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from dataclasses import dataclass, field
 from urllib.parse import urlparse
@@ -18,6 +21,11 @@ from .db import Database
 from .inputs import EMAIL_RE, NAME_RE, USERNAME_RE
 
 _UP = {"low": "medium", "medium": "high", "high": "high"}
+BREACH_MODULES = {"hibp", "xposedornot"}
+
+
+def _breach_key(f: dict) -> str:
+    return re.sub(r"[^a-z0-9]", "", str(f["data"].get("breach") or f["site"]).lower())
 
 
 def case_tree(db: Database, case_id: int) -> list[dict]:
@@ -57,6 +65,7 @@ class Profile:
     cases: list[dict] = field(default_factory=list)
     identifiers: dict[str, list[tuple[str, int]]] = field(default_factory=dict)
     corroborated: dict[str, list[str]] = field(default_factory=dict)
+    corroborated_breaches: dict[str, list[str]] = field(default_factory=dict)
     pivots: list[tuple[str, str]] = field(default_factory=list)
 
 
@@ -68,6 +77,7 @@ def build_profile(db: Database, case_id: int) -> Profile:
     }
     domain_sources: dict[str, set] = defaultdict(set)
     candidates: list[tuple[str, str]] = []
+    breach_sources: dict[str, set] = defaultdict(set)
 
     for c in cases:
         for f in db.findings_for(c["id"]):
@@ -75,7 +85,9 @@ def build_profile(db: Database, case_id: int) -> Profile:
                 candidates.extend((k, v) for k, v in f["data"].get("candidates") or [])
                 continue
             src = (f["module"], c["id"])
-            if f["module"] != "hibp":  # a breach is not an account
+            if f["module"] in BREACH_MODULES:
+                breach_sources[_breach_key(f)].add(f["module"])
+            else:  # a breach is not an account
                 d = _domain(f)
                 if d:
                     domain_sources[d].add(src)
@@ -96,6 +108,8 @@ def build_profile(db: Database, case_id: int) -> Profile:
         if len({m for m, _ in s}) >= 2
     }
 
+    corroborated_breaches = {b: sorted(m) for b, m in breach_sources.items() if len(m) >= 2}
+
     pivots: list[tuple[str, str]] = []
     for v, _n in identifiers.get("usernames", []):
         if USERNAME_RE.match(v) and ("username", v.lower()) not in searched:
@@ -115,12 +129,22 @@ def build_profile(db: Database, case_id: int) -> Profile:
     for k, v in candidates:
         if (k, v.lower()) not in searched and (k, v) not in pivots:
             pivots.append((k, v))
-    return Profile(cases=cases, identifiers=identifiers, corroborated=corroborated, pivots=pivots[:24])
+    return Profile(
+        cases=cases,
+        identifiers=identifiers,
+        corroborated=corroborated,
+        corroborated_breaches=corroborated_breaches,
+        pivots=pivots[:24],
+    )
 
 
 def effective_confidence(finding: dict, profile: Profile) -> tuple[str, bool]:
     """(confidence after cross-checking, whether it was corroborated)."""
-    if finding["module"] == "hibp" or finding["data"].get("lead"):
+    if finding["data"].get("lead"):
+        return finding["confidence"], False
+    if finding["module"] in BREACH_MODULES:
+        if _breach_key(finding) in profile.corroborated_breaches:
+            return _UP[finding["confidence"]], True
         return finding["confidence"], False
     d = _domain(finding)
     if d in profile.corroborated:

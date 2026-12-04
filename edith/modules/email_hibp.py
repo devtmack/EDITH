@@ -27,40 +27,42 @@ def rate_breach(b: dict) -> str:
     return "high" if b.get("IsVerified") else "medium"
 
 
-def findings_from_breaches(breaches: list[dict]) -> ModuleResult:
-    findings = []
-    for b in sorted(breaches, key=lambda x: x.get("BreachDate") or "", reverse=True):
-        classes = list(b.get("DataClasses") or [])
-        flags = [
-            label
-            for key, label in (
-                ("IsVerified", "verified"),
-                ("IsFabricated", "fabricated"),
-                ("IsSpamList", "spam list"),
-                ("IsSensitive", "sensitive"),
-                ("IsStealerLog", "stealer log"),
-                ("IsRetired", "retired"),
-            )
-            if b.get(key)
-        ]
-        domain = (b.get("Domain") or "").lower()
-        findings.append(
-            Finding(
-                site=b.get("Title") or b.get("Name") or "Unknown breach",
-                url=f"https://haveibeenpwned.com/PwnedWebsites#{quote(b.get('Name') or '')}",
-                confidence=rate_breach(b),
-                summary=f"{b.get('BreachDate', '?')}: {', '.join(classes[:6])}",
-                data={
-                    "domain": domain,
-                    "breach": b.get("Name"),
-                    "breach_date": b.get("BreachDate"),
-                    "pwn_count": b.get("PwnCount"),
-                    "data_classes": classes,
-                    "flags": flags,
-                    "description": _TAG_RE.sub("", b.get("Description") or "").strip(),
-                },
-            )
+def breach_finding(b: dict) -> Finding:
+    """A finding for one breach in HIBP's breach model (catalog or per-account)."""
+    classes = list(b.get("DataClasses") or [])
+    flags = [
+        label
+        for key, label in (
+            ("IsVerified", "verified"),
+            ("IsFabricated", "fabricated"),
+            ("IsSpamList", "spam list"),
+            ("IsSensitive", "sensitive"),
+            ("IsStealerLog", "stealer log"),
+            ("IsRetired", "retired"),
         )
+        if b.get(key)
+    ]
+    return Finding(
+        site=b.get("Title") or b.get("Name") or "Unknown breach",
+        url=f"https://haveibeenpwned.com/PwnedWebsites#{quote(b.get('Name') or '')}",
+        confidence=rate_breach(b),
+        summary=f"{b.get('BreachDate', '?')}: {', '.join(classes[:6])}",
+        data={
+            "domain": (b.get("Domain") or "").lower(),
+            "breach": b.get("Name"),
+            "breach_date": b.get("BreachDate"),
+            "pwn_count": b.get("PwnCount"),
+            "data_classes": classes,
+            "flags": flags,
+            "description": _TAG_RE.sub("", b.get("Description") or "").strip(),
+        },
+    )
+
+
+def findings_from_breaches(breaches: list[dict]) -> ModuleResult:
+    findings = [
+        breach_finding(b) for b in sorted(breaches, key=lambda x: x.get("BreachDate") or "", reverse=True)
+    ]
     return ModuleResult(
         findings=findings,
         stats={"breaches": len(findings)},
@@ -70,7 +72,7 @@ def findings_from_breaches(breaches: list[dict]) -> ModuleResult:
 
 class HibpModule(Module):
     name = "hibp"
-    label = "Breach names (Have I Been Pwned)"
+    label = "Breach names (Have I Been Pwned, paid)"
     kinds = ("email",)
     description = "Which known data breaches this email appears in. Names and dates only."
 

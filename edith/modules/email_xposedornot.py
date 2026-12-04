@@ -1,0 +1,138 @@
+"""Breach names for an email from XposedOrNot (free, no key, MIT-licensed API).
+
+XposedOrNot returns the breaches an email appears in and what each one exposed.
+EDITH matches each breach against HIBP's free public breach catalog to fill in
+the date, size, exposed data types and verified/fabricated flags, and rates
+confidence from those flags. Only names and data types are shown, never
+contents.
+
+The free API is for personal, low-volume use: about 2 requests a second, 25 an
+hour, 100 a day per IP. Results are cached for a day and 429s are retried once
+after the Retry-After delay.
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+
+import httpx
+
+from . import Finding, Module, ModuleResult
+from .breach_catalog import load_catalog
+from .email_hibp import breach_finding
+
+API = "https://api.xposedornot.com/v1/breach-analytics"
+MAX_AGE = 24 * 3600
+_PASSWORD_RISK = {
+    "plaintext": "passwords stored in plain text",
+    "easytocrack": "passwords weakly hashed",
+    "hardtocrack": "passwords strongly hashed",
+}
+_pace_lock = threading.Lock()
+_last_call = 0.0
+
+
+def _pace() -> None:
+    """Stay under the ~2 requests/second limit across worker threads."""
+    global _last_call
+    with _pace_lock:
+        wait = 0.6 - (time.monotonic() - _last_call)
+        if wait > 0:
+            time.sleep(wait)
+        _last_call = time.monotonic()
+
+
+def parse_details(body: dict) -> list[dict]:
+    exposed = (body or {}).get("ExposedBreaches") or {}
+    details = exposed.get("breaches_details") if isinstance(exposed, dict) else None
+    return [d for d in (details or []) if isinstance(d, dict) and d.get("breach")]
+
+
+def findings_from_details(details: list[dict], catalog=None) -> ModuleResult:
+    findings: list[Finding] = []
+    unmatched = 0
+    for d in details:
+        name = str(d["breach"])
+        xon_classes = [c.strip() for c in str(d.get("xposed_data") or "").split(";") if c.strip()]
+        match = catalog.match(name, d.get("domain")) if catalog else None
+        if match:
+            f = breach_finding(match)
+            # Keep any data types XposedOrNot lists that the catalog doesn't.
+            for c in xon_classes:
+                if c not in f.data["data_classes"]:
+                    f.data["data_classes"].append(c)
+        else:
+            unmatched += 1
+            verified = str(d.get("verified") or "").lower() == "yes"
+            f = Finding(
+                site=name,
+                url=f"https://xposedornot.com/xposed#{name}",
+                confidence="medium",
+                summary=f"{d.get('xposed_date') or '?'}: {', '.join(xon_classes[:6])}",
+                data={
+                    "domain": (d.get("domain") or "").lower(),
+                    "breach": name,
+                    "breach_date": d.get("xposed_date"),
+                    "pwn_count": d.get("xposed_records"),
+                    "data_classes": xon_classes,
+                    "flags": (["verified by XposedOrNot"] if verified else []) + ["not in HIBP catalog"],
+                    "description": "",
+                },
+            )
+        risk = _PASSWORD_RISK.get(str(d.get("password_risk") or "").lower())
+        if risk:
+            f.data["flags"].append(risk)
+        f.data["source"] = "xposedornot"
+        findings.append(f)
+    findings.sort(key=lambda f: str(f.data.get("breach_date") or ""), reverse=True)
+    msg = f"In {len(findings)} known breach{'es' if len(findings) != 1 else ''}"
+    if catalog is None and findings:
+        msg += "; breach catalog unavailable, data types from XposedOrNot only"
+    elif unmatched:
+        msg += f"; {unmatched} not in HIBP's catalog"
+    return ModuleResult(findings=findings, stats={"breaches": len(findings), "unmatched": unmatched}, message=msg)
+
+
+class XposedOrNotModule(Module):
+    name = "xposedornot"
+    label = "Breach names (XposedOrNot, free)"
+    kinds = ("email",)
+    description = "Which known breaches this email appears in and what each exposed. Free, no key."
+    wants_cache = True
+
+    def enabled(self, settings) -> tuple[bool, str]:
+        if not settings.xposedornot_enabled:
+            return False, "Off: EDITH_XPOSEDORNOT=false"
+        return True, ""
+
+    def run(self, query: str, settings, cache=None, client: httpx.Client | None = None) -> ModuleResult:
+        key = f"xon:{query.lower()}"
+        body = cache.cache_get(key, MAX_AGE) if cache is not None else None
+        own = client is None
+        client = client or httpx.Client(timeout=20, proxy=settings.proxy)
+        try:
+            if body is None:
+                for attempt in range(2):
+                    _pace()
+                    r = client.get(API, params={"email": query}, headers={"User-Agent": "EDITH-OSINT"})
+                    if r.status_code != 429 or attempt == 1:
+                        break
+                    time.sleep(min(float(r.headers.get("retry-after", "5") or 5), 10))
+                if r.status_code == 429:
+                    raise RuntimeError("XposedOrNot's free limit reached (about 100 a day); try again later")
+                if r.status_code == 404:
+                    body = {}
+                else:
+                    r.raise_for_status()
+                    body = r.json()
+                if cache is not None:
+                    cache.cache_set(key, body)
+            details = parse_details(body)
+            catalog = load_catalog(cache, client=client) if details else None
+        finally:
+            if own:
+                client.close()
+        if not details:
+            return ModuleResult(stats={"breaches": 0}, message="Not in any known breach")
+        return findings_from_details(details, catalog)
