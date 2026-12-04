@@ -50,7 +50,7 @@ class JobRunner:
                 continue
             job_id = self.db.create_job(case_id, m.name)
             job_ids.append(job_id)
-            item = (job_id, case_id, m, query)
+            item = (job_id, case_id, m, query, kind)
             if self.inline:
                 self._run(*item)
             else:
@@ -67,10 +67,13 @@ class JobRunner:
             finally:
                 self._q.task_done()
 
-    def _run(self, job_id: int, case_id: int, module: Module, query: str) -> None:
+    def _run(self, job_id: int, case_id: int, module: Module, query: str, kind: str) -> None:
         self.db.start_job(job_id)
         try:
-            result = module.run(query, self.settings)
+            if module.wants_kind:
+                result = module.run(query, self.settings, kind=kind)
+            else:
+                result = module.run(query, self.settings)
         except Exception as e:  # a module failing must never take the worker down
             log.warning("module %s failed: %s", module.name, traceback.format_exc())
             self.db.finish_job(job_id, "failed", f"{type(e).__name__}: {e}"[:500])

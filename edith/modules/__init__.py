@@ -24,6 +24,8 @@ class Finding:
     # Free-form details. Recognised keys used for cross-checking:
     #   names, usernames, emails, links, locations: lists of strings
     #   domain: the site's domain
+    #   lead: True for search links / ideas rather than confirmed hits
+    #   candidates: [[kind, value], ...] identifiers worth searching next
     data: dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
@@ -43,6 +45,7 @@ class Module:
     label: str = ""
     kinds: tuple[str, ...] = ()
     description: str = ""
+    wants_kind: bool = False  # run() also receives kind=... (modules handling several kinds)
 
     def enabled(self, settings: "Settings") -> tuple[bool, str]:
         """Return (enabled, reason-if-not)."""
@@ -56,9 +59,22 @@ def all_modules() -> list[Module]:
     from .email_gravatar import GravatarModule
     from .email_hibp import HibpModule
     from .email_holehe import HoleheModule
+    from .leads import LeadsModule
+    from .name_github import GithubNameModule
+    from .phone_info import PhoneInfoModule
+    from .phone_twilio import TwilioLookupModule
     from .username_maigret import MaigretModule
 
-    return [MaigretModule(), HoleheModule(), GravatarModule(), HibpModule()]
+    return [
+        MaigretModule(),
+        HoleheModule(),
+        GravatarModule(),
+        HibpModule(),
+        PhoneInfoModule(),
+        TwilioLookupModule(),
+        GithubNameModule(),
+        LeadsModule(),
+    ]
 
 
 def modules_for(kind: str, modules: list[Module] | None = None) -> list[Module]:

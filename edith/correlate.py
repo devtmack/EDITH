@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from urllib.parse import urlparse
 
 from .db import Database
-from .inputs import EMAIL_RE, USERNAME_RE
+from .inputs import EMAIL_RE, NAME_RE, USERNAME_RE
 
 _UP = {"low": "medium", "medium": "high", "high": "high"}
 
@@ -67,9 +67,13 @@ def build_profile(db: Database, case_id: int) -> Profile:
         k: defaultdict(set) for k in ("names", "usernames", "emails", "links", "locations")
     }
     domain_sources: dict[str, set] = defaultdict(set)
+    candidates: list[tuple[str, str]] = []
 
     for c in cases:
         for f in db.findings_for(c["id"]):
+            if f["data"].get("lead"):  # search links and ideas are not evidence
+                candidates.extend((k, v) for k, v in f["data"].get("candidates") or [])
+                continue
             src = (f["module"], c["id"])
             if f["module"] != "hibp":  # a breach is not an account
                 d = _domain(f)
@@ -99,18 +103,24 @@ def build_profile(db: Database, case_id: int) -> Profile:
     for v, _n in identifiers.get("emails", []):
         if EMAIL_RE.match(v) and ("email", v.lower()) not in searched:
             pivots.append(("email", v))
+    for v, _n in identifiers.get("names", []):
+        if " " in v.strip() and NAME_RE.match(v) and ("name", v.lower()) not in searched:
+            pivots.append(("name", v))
     for c in cases:  # an email's local part is often reused as a username
         if c["kind"] == "email":
             local = c["query"].split("@", 1)[0]
             if USERNAME_RE.match(local) and ("username", local.lower()) not in searched:
                 if ("username", local) not in pivots:
                     pivots.append(("username", local))
-    return Profile(cases=cases, identifiers=identifiers, corroborated=corroborated, pivots=pivots[:20])
+    for k, v in candidates:
+        if (k, v.lower()) not in searched and (k, v) not in pivots:
+            pivots.append((k, v))
+    return Profile(cases=cases, identifiers=identifiers, corroborated=corroborated, pivots=pivots[:24])
 
 
 def effective_confidence(finding: dict, profile: Profile) -> tuple[str, bool]:
     """(confidence after cross-checking, whether it was corroborated)."""
-    if finding["module"] == "hibp":
+    if finding["module"] == "hibp" or finding["data"].get("lead"):
         return finding["confidence"], False
     d = _domain(finding)
     if d in profile.corroborated:

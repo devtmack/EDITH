@@ -2,7 +2,7 @@
 
 Every Digital Identity, Traced Here. A personal, login-gated OSINT workbench.
 
-Type a username or an email. EDITH runs every lookup module that handles it in the
+Type a username, email, phone number or full name. EDITH runs every lookup module that handles it in the
 background, saves the run as a case, scores each hit, cross-checks hits between tools
 and linked cases, and suggests the next identifiers to pivot on.
 
@@ -14,6 +14,10 @@ and linked cases, and suggests the next identifiers to pivot on.
 | Accounts by email | email | [holehe](https://github.com/megadose/holehe) (GPL-3.0), ~120 sites' sign-up forms | free |
 | Gravatar profile | email | Gravatar public profile API | free |
 | Breach names | email | Have I Been Pwned API | paid key, off without one |
+| Number details | phone | Google libphonenumber (Apache-2.0): country, region, line type, original carrier, time zones, formats | free, offline |
+| Live carrier and caller name | phone | Twilio Lookup: current carrier after porting, US caller name | paid, off without credentials |
+| GitHub profiles by name | name | GitHub public user search | free (token optional) |
+| Search leads | all | exact-match Google, Bing and DuckDuckGo searches (every phone format), likely usernames for a name | free, nothing fetched |
 
 Breach results list the breach name, date, size and the types of data it exposed
 (for example passwords, phone numbers, government IDs). EDITH never fetches, stores
@@ -34,8 +38,13 @@ or shows the leaked data itself: no passwords, hashes, cookies or stealer-log co
 - **Identity picture.** Names, usernames, locations and linked pages found anywhere
   in a case and its linked cases are merged, with a count of how many sources
   reported each.
-- **Pivots.** Identifiers found but not yet searched (linked usernames, an email's
-  local part) become one-click searches that open a linked case.
+- **Pivots.** Identifiers found but not yet searched (linked usernames, names on
+  profiles, an email's local part, likely usernames for a full name) become one-click
+  searches that open a linked case.
+- **Leads are not evidence.** Search links and username guesses are shown apart and
+  never count toward confidence or cross-checking.
+
+No data brokers or people-search sites are used.
 
 ## Run it locally
 
@@ -63,6 +72,14 @@ the API is Core 1: $4.39 a month, billed $52.68 a year, 10 requests a minute
 (haveibeenpwned.com/subscription, checked Dec 4, 2026). Buy it there, then set
 `HIBP_API_KEY` in `.env`. Without a key the module shows as off and everything else works.
 
+## Twilio Lookup (optional)
+
+Twilio's offline-free basics are already covered by libphonenumber. Twilio adds the
+current carrier after a number is ported ($0.008 per lookup) and, for US numbers, the
+registered caller name (another $0.01 per lookup), per twilio.com/en-us/lookup/pricing
+as of Dec 4, 2026. Set `TWILIO_ACCOUNT_SID` and `TWILIO_AUTH_TOKEN`, and
+`TWILIO_CALLER_NAME=true` for caller name. Without them the module is off.
+
 ## Deploying (not done yet)
 
 Planned address: osint.mackdesk.com. Options, cheapest first:
@@ -82,7 +99,8 @@ so some sites may rate-limit a datacenter address; `EDITH_PROXY` can route them 
 
 Subclass `edith.modules.Module`, set `name`, `label` and `kinds` (the input types it
 accepts), return a `ModuleResult` of `Finding`s from `run`, and add it to
-`all_modules()`. Put names, usernames, emails, links and locations in a finding's
+`all_modules()`. Set `wants_kind = True` if one module handles several input kinds.
+Put names, usernames, emails, links and locations in a finding's
 `data` under those keys and cross-checking picks them up. Photo metadata and image
 geolocation are next and will add an `image` input kind.
 

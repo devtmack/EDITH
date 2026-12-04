@@ -153,7 +153,7 @@ def create_app(
         if kind == "auto":
             kind = detect_kind(query)
         try:
-            q = normalize(kind, query)
+            q = normalize(kind, query, settings.default_region)
         except InvalidQuery as e:
             status = [(m, *m.enabled(settings)) for m in modules]
             return render(request, "home.html", 400, cases=db.list_cases(), modules=status, error=str(e))
@@ -184,6 +184,8 @@ def create_app(
         order = {"high": 0, "medium": 1, "low": 2}
         for items in groups.values():
             items.sort(key=lambda f: (order[f["effective"]], f["site"].lower()))
+        if "leads" in groups:  # hand-check links go last
+            groups["leads"] = groups.pop("leads")
         active = any(j["status"] in ("queued", "running") for j in jobs)
         return render(
             request,

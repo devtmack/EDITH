@@ -67,3 +67,24 @@ def test_html_is_escaped(authed):
     r = search(authed, "<b>x</b>", kind="username")
     assert r.status_code == 400  # rejected by validation, and never echoed raw
     assert "<b>x</b>" not in r.text
+
+
+def test_name_case_offers_username_pivots_from_leads(settings):
+    from fastapi.testclient import TestClient
+
+    from edith.db import Database
+    from edith.modules.leads import LeadsModule
+    from edith.web import create_app
+
+    from .conftest import PASSWORD
+
+    app = create_app(settings, db=Database(":memory:"), modules=[LeadsModule()], inline_jobs=True)
+    with TestClient(app, base_url="https://testserver") as c:
+        tok = csrf_from(c.get("/login").text)
+        c.post("/login", data={"username": settings.username, "password": PASSWORD, "csrf": tok})
+        r = search(c, "John Smith")
+        assert "Search leads" in r.text
+        data = c.get("/cases/1/export.json").json()
+        assert data["case"]["kind"] == "name"
+        assert ["username", "jsmith"] in data["pivots"]
+        assert data["corroborated_sites"] == {} and data["identifiers"] == {}
