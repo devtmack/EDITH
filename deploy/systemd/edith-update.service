@@ -1,0 +1,15 @@
+[Unit]
+Description=Pull EDITH from GitHub and rebuild if main changed
+Wants=network-online.target
+After=network-online.target docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+User=@USER@
+Group=@USER@
+SupplementaryGroups=docker
+WorkingDirectory=@DIR@
+Environment=EDITH_DIR=@DIR@
+ExecStart=@DIR@/deploy/update.sh
+TimeoutStartSec=1800
