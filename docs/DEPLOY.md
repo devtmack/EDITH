@@ -67,12 +67,13 @@ The script:
 
 1. Installs Docker, Docker Compose and git from Ubuntu's own packages.
 2. Clones EDITH into `/opt/edith`.
-3. Builds the EDITH image (the first build downloads PyTorch, a few minutes).
-4. Creates `/opt/edith/.env` from `.env.example` with a random secret key and
+3. Creates `/opt/edith/.env` from `.env.example` with a random secret key and
    `EDITH_COOKIE_SECURE=true`, readable only by you.
-5. Asks you to choose your EDITH password (12+ characters) and stores only its hash.
-6. Asks for the Cloudflare Tunnel token. Press Enter to skip if you haven't made the
+4. Asks you to choose your EDITH password (12+ characters) and stores only its hash.
+5. Asks for the Cloudflare Tunnel token. Press Enter to skip if you haven't made the
    tunnel yet (step 5 below); add it later as `TUNNEL_TOKEN='...'` in `.env`.
+6. Builds the EDITH image (the first build downloads PyTorch, a few minutes). This
+   works with or without the tunnel token.
 7. Installs the 15-minute update timer.
 8. Starts EDITH (and the tunnel, if it has a token).
 
@@ -81,7 +82,9 @@ Running it again is safe: it skips what is already done.
 Log out and back in once after it finishes, so `docker` works without `sudo`.
 
 Optional keys (Gemini, Anthropic, HIBP and so on) go in `/opt/edith/.env`. Put values
-in single quotes. Then run `cd /opt/edith && docker compose up -d`.
+in single quotes. Then run `cd /opt/edith && docker compose up -d`. Until the tunnel
+token is in `.env`, run `docker compose up -d edith` instead, so the tunnel doesn't
+start without a token (the update timer already does this).
 
 ## 4. Cloudflare Access (do this before the hostname goes live)
 
