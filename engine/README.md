@@ -116,6 +116,12 @@ cost and rate), implement `run(subject, ctx)`, and emit claims through `ctx`. Do
 score your own output, do not write to the store, and do not decide what to search next —
 that is the engine's job. `sources/gravatar.py` is the smallest complete example.
 
+## C1 in code
+
+`src/edith_engine/sources/maigret_scoring.py` implements the Maigret confidence taxonomy from
+`docs/research/C1-maigret-confidence.md` as a pure, tested function: a bare 2xx is a 0.20
+lead, a shared handle is never an exact match, and a blocked check is never evidence.
+
 ## Not done yet
 
 Sources are the work: the username sweep, GitHub email linkage, holehe-style signup

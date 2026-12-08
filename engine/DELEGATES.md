@@ -77,6 +77,38 @@ limiter — the real per-source rate limits are deliberately harsh.
   `github.com:<login>` account, `Match.NAME`, never above `possible`. Username guesses are
   **leads**, not claims: put them in `stats`, not in the graph.
 
+## D4 (unclaimed) — the Maigret adapter
+
+The biggest coverage win left: 15k sites behind one library. It is also where the old
+engine lied, so the scoring is already written and tested:
+
+`engine/src/edith_engine/sources/maigret_scoring.py`
+
+```python
+from .maigret_scoring import classify, judge
+
+evidence = classify(
+    hit.check_type,
+    has_presence_markers=bool(site.get("presense_strs")),
+    has_absence_markers=bool(site.get("absence_strs")),
+    paired_controls=...,
+    is_similar=hit.is_similar,
+    blocked=hit.status in (403, 429),
+    status=hit.http_status,
+)
+verdict = judge(evidence)
+if verdict.is_positive:
+    ctx.claim(subject, Predicate.HAS_ACCOUNT, account,
+              basis=verdict.basis, match=verdict.match,
+              reliability=verdict.weight, raw=evidence.value)
+```
+
+Rules: skip non-positive verdicts silently (they are leads, not hits); never link two
+accounts from a handle match; no `Match.EXACT` for a shared handle; if a site's
+configuration is unavailable, `classify` returns `NONE` and the hit is dropped rather than
+guessed. `maigret` is not a dependency of the engine — import it lazily and disable the
+source with a reason when it is absent.
+
 ## Reporting back
 
 Files, test output, one real run if it touches the network, and anything in this file you
