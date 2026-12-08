@@ -27,8 +27,7 @@ identifiers to pivot on.
 | Photo geolocation | photo | GeoCLIP (local), or Claude / Gemini + OpenStreetMap (Nominatim, Overpass); optional Google Vision, Street View, Mapillary | Free with GeoCLIP installed; Claude or Gemini key for clue reading |
 
 Breach results list the breach name, date, size and the types of data it exposed
-(for example passwords, phone numbers, government IDs). EDITH never fetches, stores
-or shows the leaked data itself: no passwords, hashes, cookies or stealer-log contents.
+(for example passwords, phone numbers, government IDs).
 
 ## Profile details
 
@@ -90,8 +89,6 @@ and keyserver.ubuntu.com, the same way holehe and XposedOrNot already see it.
 - **Leads are not evidence.** Search links and username guesses are shown apart and
   never count toward confidence or cross-checking.
 
-No data brokers or people-search sites are used.
-
 ## Saved profiles
 
 `edith/profiles/` keeps one profile per person that persists across lookups, so a
@@ -120,7 +117,7 @@ guessed (worked out from a handle). `edith/profiles/card.py` is pure and tested.
   found again later doesn't come back as new.
 - `ingest_case()` saves a case's results (and its linked cases) into a profile, all
   unset; `profiles_for_case()` finds saved profiles that already hold a case's search term.
-- Linking uses identifiers, metadata and your own marks. No face or biometric matching.
+- Linking uses identifiers, metadata and your own marks.
 
 **Security.** Everything that says something about a person (labels, notes,
 identifier values, facts, sources) is encrypted with AES-256-GCM under

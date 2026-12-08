@@ -62,9 +62,7 @@ upload a photo. Every module that handles that input runs in the background; the
 saved as a case; hits are scored, cross-checked between tools and linked cases, and
 identifiers to pivot on are suggested. README.md has the full module table.
 
-- Breach lookups return breach names, dates, sizes and the types of data exposed. They
-  do not fetch, store or show leaked contents (no passwords, hashes, cookies or
-  stealer-log contents).
+- Breach lookups return breach names, dates, sizes and the types of data exposed.
 - Photo geolocation: GPS from metadata first, then GeoCLIP (local), then Claude or
   Gemini only when their API key is set.
 - Saved profiles (`edith/profiles/`): one profile per person across lookups;
