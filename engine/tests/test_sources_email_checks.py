@@ -87,3 +87,34 @@ async def test_recovery_checks_are_skipped_by_default():
 async def test_an_empty_catalog_disables_the_source():
     ok, reason = EmailChecksSource([]).enabled({})
     assert ok is False and "catalog" in reason
+
+
+async def test_the_two_verified_rows_classify_from_real_payload_shapes():
+    """Both endpoints answer a boolean; the rows are pinned to those exact shapes."""
+    from edith_engine.sources.email_checks import CATALOG
+
+    def handler(request):
+        host = request.headers.get("host", "")
+        if host.startswith("api.twitter.com"):
+            return httpx.Response(200, json={"valid": True, "msg": "Available!", "taken": False})
+        return httpx.Response(200, json={"isEmailAvailable": True, "reason": "Email Available"})
+
+    source = EmailChecksSource(list(CATALOG))
+    result = await source.run(Entity(kind=Kind.EMAIL, value="a@b.co"), ctx_for(source, handler))
+
+    assert result.stats["absent"] == 2, "both say available for an unregistered address"
+    assert result.stats["found"] == 0
+
+    def taken(request):
+        host = request.headers.get("host", "")
+        if host.startswith("api.twitter.com"):
+            return httpx.Response(200, json={"valid": False, "msg": "Taken!", "taken": True})
+        return httpx.Response(200, json={"isEmailAvailable": False, "reason": "Email Taken"})
+
+    result = await EmailChecksSource(list(CATALOG)).run(
+        Entity(kind=Kind.EMAIL, value="a@b.co"), ctx_for(source, taken)
+    )
+    assert result.stats["found"] == 2
+    assert {e.value for e in result.entities if e.kind is Kind.ACCOUNT} == {
+        "x.com:a@b.co", "chess.com:a@b.co",
+    }
