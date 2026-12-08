@@ -26,7 +26,7 @@ jobs:
       - name: Install the engine and its test tools
         run: |
           python -m pip install --upgrade pip
-          pip install ./engine pytest pytest-asyncio
+          pip install "./engine[dev]"
       - name: Test
         run: pytest engine/tests
         env:
