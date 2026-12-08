@@ -1,0 +1,251 @@
+import httpx
+import pytest
+
+from edith_engine.model import Basis, Entity, Kind, Predicate, Status
+from edith_engine.net import PinnedTransport, SafeClient
+from edith_engine.runner import RunConfig, Runner
+from edith_engine.sources.base import RateLimit, Source, SourceContext, SourceMeta
+from edith_engine.store.sqlite import SqliteStore
+
+
+def client() -> SafeClient:
+    async def resolver(host, port):
+        return ["93.184.216.34"]
+
+    return SafeClient(
+        transport=PinnedTransport(inner=httpx.MockTransport(lambda r: httpx.Response(200, json={})), resolver=resolver)
+    )
+
+
+def meta(name, accepts, produces, basis=Basis.PLATFORM):
+    return SourceMeta(
+        name=name, label=name, accepts=frozenset({accepts}),
+        produces=frozenset({produces}), basis=basis, rate=RateLimit(per_minute=6000),
+    )
+
+
+class EmailToUsername(Source):
+    meta = meta("email_to_username", Kind.EMAIL, Kind.USERNAME)
+
+    async def run(self, subject, ctx):
+        u = ctx.entity(Kind.USERNAME, "devtmack")
+        ctx.claim(subject, Predicate.HAS_ACCOUNT, u)
+        return ctx.result()
+
+
+class UsernameToAccount(Source):
+    meta = meta("username_to_account", Kind.USERNAME, Kind.ACCOUNT, Basis.THIRD_PARTY)
+
+    async def run(self, subject, ctx):
+        a = ctx.entity(Kind.ACCOUNT, "github.com:devtmack")
+        ctx.claim(subject, Predicate.HAS_ACCOUNT, a)
+        return ctx.result()
+
+
+class AccountToDomain(Source):
+    calls = 0
+    meta = meta("account_to_domain", Kind.ACCOUNT, Kind.DOMAIN)
+
+    async def run(self, subject, ctx):
+        AccountToDomain.calls += 1
+        d = ctx.entity(Kind.DOMAIN, "mackdesk.com")
+        ctx.claim(subject, Predicate.OWNS_DOMAIN, d)
+        return ctx.result()
+
+
+class EchoBack(Source):
+    """Deliberately creates a cycle: username -> the email that found it."""
+
+    meta = meta("echo_back", Kind.USERNAME, Kind.EMAIL)
+
+    async def run(self, subject, ctx):
+        e = ctx.entity(Kind.EMAIL, "a@b.co")
+        ctx.claim(subject, Predicate.SAME_AS, e)
+        return ctx.result()
+
+
+def runner(store, sources, **cfg):
+    return Runner(store, sources, http=client(), config=RunConfig(**cfg))
+
+
+async def test_seed_expands_outward():
+    store = SqliteStore(":memory:")
+    seed = Entity(kind=Kind.EMAIL, value="a@b.co")
+    report = await runner(store, [EmailToUsername(), UsernameToAccount()]).run(seed)
+
+    assert report.status == "complete"
+    kinds = {e.kind for e in store.all_entities()}
+    assert kinds == {Kind.EMAIL, Kind.USERNAME, Kind.ACCOUNT}
+    assert len(store.all_claims()) == 2
+    store.close()
+
+
+async def test_depth_limit_stops_far_expansion():
+    AccountToDomain.calls = 0
+    store = SqliteStore(":memory:")
+    seed = Entity(kind=Kind.EMAIL, value="a@b.co")
+    report = await runner(
+        store, [EmailToUsername(), UsernameToAccount(), AccountToDomain()], max_depth=1
+    ).run(seed)
+
+    assert report.status == "complete"
+    assert AccountToDomain.calls == 0, "account is at depth 2 and must not be expanded"
+    # the account was still discovered, just not expanded
+    assert any(e.kind is Kind.ACCOUNT for e in store.all_entities())
+    store.close()
+
+
+async def test_request_budget_ends_the_run_cleanly():
+    class Fetching(Source):
+        meta = meta("fetching", Kind.EMAIL, Kind.USERNAME)
+
+        async def run(self, subject, ctx):
+            await ctx.fetch_json("https://example.com/1")
+            await ctx.fetch_json("https://example.com/2")
+            ctx.claim(subject, Predicate.HAS_ACCOUNT, ctx.entity(Kind.USERNAME, "devtmack"))
+            return ctx.result()
+
+    store = SqliteStore(":memory:")
+    report = await runner(store, [Fetching()], max_requests=1).run(Entity(kind=Kind.EMAIL, value="a@b.co"))
+    assert report.status == "budget"
+    assert report.requests == 1
+    store.close()
+
+
+async def test_weak_inference_is_not_expanded_until_a_human_confirms_it():
+    store = SqliteStore(":memory:")
+
+    class Weak(Source):
+        meta = meta("weak", Kind.USERNAME, Kind.ACCOUNT, Basis.INFERRED)
+
+        async def run(self, subject, ctx):
+            a = ctx.entity(Kind.ACCOUNT, "github.com:devtmack")
+            claim = ctx.claim(subject, Predicate.HAS_ACCOUNT, a)
+            store._weak_claim = claim
+            return ctx.result()
+
+    weak = Weak()
+    seed = Entity(kind=Kind.USERNAME, value="devtmack")
+    report = await runner(store, [weak, AccountToDomain()], max_depth=3).run(seed)
+
+    # 0.4 inference is below the 0.55 gate, so the account is discovered but not expanded
+    assert AccountToDomain.calls == 0
+    account = next(e for e in store.all_entities() if e.kind is Kind.ACCOUNT)
+
+    store.set_status(store._weak_claim.id, Status.YES)
+    report = await runner(store, [weak, AccountToDomain()], max_depth=3).run(seed)
+    assert AccountToDomain.calls == 1, "a human yes makes the entity an anchor"
+    store.close()
+
+
+async def test_cycles_terminate():
+    store = SqliteStore(":memory:")
+    seed = Entity(kind=Kind.EMAIL, value="a@b.co")
+    report = await runner(store, [EmailToUsername(), EchoBack()], max_depth=10).run(seed)
+    assert report.status == "complete"
+    store.close()
+
+
+async def test_rerun_is_idempotent():
+    store = SqliteStore(":memory:")
+    seed = Entity(kind=Kind.EMAIL, value="a@b.co")
+    sources = [EmailToUsername(), UsernameToAccount()]
+    await runner(store, sources).run(seed)
+    entities, claims = len(store.all_entities()), len(store.all_claims())
+    await runner(store, sources).run(seed)
+    assert (len(store.all_entities()), len(store.all_claims())) == (entities, claims)
+    store.close()
+
+
+async def test_a_failing_source_does_not_kill_the_run():
+    class Broken(Source):
+        meta = meta("broken", Kind.EMAIL, Kind.USERNAME)
+
+        async def run(self, subject, ctx):
+            raise RuntimeError("upstream exploded")
+
+    store = SqliteStore(":memory:")
+    report = await runner(store, [Broken(), EmailToUsername()]).run(Entity(kind=Kind.EMAIL, value="a@b.co"))
+    assert report.status == "complete"
+    assert any("broken" in e for e in report.errors)
+    assert any(e.kind is Kind.USERNAME for e in store.all_entities())
+    store.close()
+
+
+async def test_blocked_source_is_reported_as_couldnt_check():
+    class Blocked(Source):
+        meta = meta("blocked_site", Kind.EMAIL, Kind.USERNAME)
+
+        async def run(self, subject, ctx):
+            return ctx.result(complete=False, stats={"status": 429})
+
+    store = SqliteStore(":memory:")
+    report = await runner(store, [Blocked()]).run(Entity(kind=Kind.EMAIL, value="a@b.co"))
+    assert any("blocked_site" in gap and "429" in gap for gap in report.incomplete)
+    assert report.claims == 0
+    store.close()
+
+
+async def test_a_cached_source_is_not_called_twice():
+    class Counting(Source):
+        calls = 0
+        meta = SourceMeta(
+            name="counting", label="counting", accepts=frozenset({Kind.EMAIL}),
+            produces=frozenset({Kind.USERNAME}), cache_ttl=600,
+        )
+
+        async def run(self, subject, ctx):
+            Counting.calls += 1
+            u = ctx.entity(Kind.USERNAME, "devtmack")
+            ctx.claim(subject, Predicate.HAS_ACCOUNT, u)
+            return ctx.result()
+
+    store = SqliteStore(":memory:")
+    seed = Entity(kind=Kind.EMAIL, value="a@b.co")
+    first = await runner(store, [Counting()]).run(seed)
+    second = await runner(store, [Counting()]).run(seed)
+
+    assert Counting.calls == 1, "second run must come from the cache"
+    assert len(store.all_claims()) == 1
+    assert second.entities >= 2 and first.claims == 1
+    store.close()
+
+
+async def test_a_source_with_no_ttl_is_always_called():
+    class Live(Source):
+        calls = 0
+        meta = SourceMeta(
+            name="live", label="live", accepts=frozenset({Kind.EMAIL}),
+            produces=frozenset({Kind.USERNAME}), cache_ttl=0,
+        )
+
+        async def run(self, subject, ctx):
+            Live.calls += 1
+            return ctx.result()
+
+    store = SqliteStore(":memory:")
+    seed = Entity(kind=Kind.EMAIL, value="a@b.co")
+    await runner(store, [Live()]).run(seed)
+    await runner(store, [Live()]).run(seed)
+    assert Live.calls == 2
+    store.close()
+
+
+async def test_fresh_run_bypasses_the_cache():
+    class Counting2(Source):
+        calls = 0
+        meta = SourceMeta(
+            name="counting2", label="counting2", accepts=frozenset({Kind.EMAIL}),
+            produces=frozenset({Kind.USERNAME}), cache_ttl=600,
+        )
+
+        async def run(self, subject, ctx):
+            Counting2.calls += 1
+            return ctx.result()
+
+    store = SqliteStore(":memory:")
+    seed = Entity(kind=Kind.EMAIL, value="a@b.co")
+    await runner(store, [Counting2()]).run(seed)
+    await runner(store, [Counting2()], use_cache=False).run(seed)
+    assert Counting2.calls == 2
+    store.close()

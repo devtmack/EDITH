@@ -1,0 +1,246 @@
+"""The expansion runner: a priority BFS over the evidence graph.
+
+One seed goes in. The runner asks every source that accepts the seed's kind, folds
+the claims into the store, and then decides which newly discovered entities are
+worth expanding — under hard budgets, a depth limit, and a human veto.
+
+Three properties matter more than speed:
+
+* **Bounded.** Requests, entities, depth and wall clock all have ceilings. An
+  exhausted budget ends the run with a reason; it never tails off into infinity.
+* **Explainable.** Every expansion writes a `run_steps` row: which entity, at what
+  depth, which source, and how much was new. Any result can be traced back.
+* **Deterministic.** Clock, sources and transport are injected, so a full run can
+  be replayed in a test with no network and no wall clock.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import heapq
+import itertools
+import time
+import uuid
+from collections.abc import Iterable, Mapping
+from dataclasses import asdict, dataclass, field
+from datetime import datetime, timezone
+
+from .model import Claim, Entity, Kind, Status
+from .net import SafeClient
+from .sources.base import Budget, BudgetExceeded, Source, SourceContext, SourceResult
+from .store.base import Store
+
+
+@dataclass(frozen=True)
+class RunConfig:
+    max_depth: int = 3
+    max_entities: int = 250
+    max_requests: int = 2000
+    max_seconds: float = 300.0
+    min_expand_score: float = 0.55
+    sources: tuple[str, ...] | None = None  # None = every registered source
+    use_cache: bool = True
+
+
+@dataclass
+class RunReport:
+    run_id: str
+    seed_id: str
+    status: str  # complete | budget | timeout | entities | error
+    reason: str = ""
+    expanded: list[str] = field(default_factory=list)
+    entities: int = 0
+    claims: int = 0
+    requests: int = 0
+    elapsed: float = 0.0
+    errors: list[str] = field(default_factory=list)
+    incomplete: list[str] = field(default_factory=list)  # "couldn't check", not "not found"
+    entity_ids: list[str] = field(default_factory=list)  # what this run discovered
+    claim_ids: list[str] = field(default_factory=list)
+
+    def as_dict(self) -> dict[str, object]:
+        return asdict(self)
+
+
+class Runner:
+    def __init__(
+        self,
+        store: Store,
+        sources: Iterable[Source],
+        *,
+        http: SafeClient | None = None,
+        config: RunConfig | None = None,
+        env: Mapping[str, str] | None = None,
+        region: str = "US",
+        clock=time.monotonic,
+        now=lambda: datetime.now(timezone.utc),
+    ) -> None:
+        self.store = store
+        self.sources = list(sources)
+        self.http = http or SafeClient()
+        self.config = config or RunConfig()
+        self.env = env if env is not None else {}
+        self.region = region
+        self._clock = clock
+        self._now = now
+
+    # --- helpers ----------------------------------------------------------
+    def _enabled_sources(self) -> list[Source]:
+        out = []
+        for source in self.sources:
+            if self.config.sources and source.meta.name not in self.config.sources:
+                continue
+            ok, _reason = source.enabled(self.env)
+            if ok:
+                out.append(source)
+        return out
+
+    def _is_anchor(self, entity_id: str) -> bool:
+        """A human `yes` on any claim touching this entity makes it an anchor."""
+        claims = self.store.claims_for(entity_id) + self.store.claims_about(entity_id)
+        return any(c.status is Status.YES for c in claims)
+
+    async def run(self, seed: Entity) -> RunReport:
+        run_id = uuid.uuid4().hex[:12]
+        seed = self.store.put_entity(seed)
+        self.store.start_run(run_id, seed.id, asdict(self.config))
+        budget = Budget(self.config.max_requests)
+        sources = self._enabled_sources()
+        started = self._clock()
+        report = RunReport(run_id=run_id, seed_id=seed.id, status="complete")
+        report.entity_ids.append(seed.id)  # the seed is part of what the run "found"
+
+        heap: list[tuple[float, int, int, str]] = []
+        counter = itertools.count()
+        visited: set[str] = set()
+
+        def publish(entity_id: str, depth: int, priority: float) -> None:
+            heapq.heappush(heap, (-priority, next(counter), depth, entity_id))
+
+        publish(seed.id, 0, 1.0)
+
+        try:
+            while heap:
+                if self._clock() - started > self.config.max_seconds:
+                    report.status, report.reason = "timeout", "wall clock budget spent"
+                    break
+                if len(report.expanded) >= self.config.max_entities:
+                    report.status, report.reason = "entities", "entity budget spent"
+                    break
+
+                _neg, _tie, depth, entity_id = heapq.heappop(heap)
+                if entity_id in visited:
+                    continue
+                visited.add(entity_id)
+
+                entity = self.store.get_entity(entity_id)
+                if entity is None:
+                    continue
+
+                anchor = self._is_anchor(entity_id)
+                if depth > self.config.max_depth and not anchor:
+                    continue
+                if depth > 0 and not anchor:
+                    score = self._introduction_score(entity_id)
+                    if score < self.config.min_expand_score:
+                        continue
+
+                report.expanded.append(entity_id)
+                for source in sources:
+                    if entity.kind not in source.meta.accepts:
+                        continue
+                    ctx = SourceContext(
+                        source=source.meta,
+                        http=self.http,
+                        budget=budget,
+                        secrets=self.env,
+                        region=self.region,
+                        now=self._now(),
+                    )
+                    before_claims = len(self.store.all_claims())
+                    before_entities = len(self.store.all_entities())
+                    cache_key = f"{source.meta.name}:{entity.kind.value}:{entity.value}"
+                    cached = (
+                        self.store.cache_get(cache_key)
+                        if self.config.use_cache and source.meta.cache_ttl
+                        else None
+                    )
+                    if cached is not None:
+                        result = SourceResult(
+                            entities=[Entity.model_validate(x) for x in cached.get("entities", [])],
+                            claims=[Claim.model_validate(x) for x in cached.get("claims", [])],
+                            stats={"cached": True},
+                        )
+                    else:
+                        try:
+                            result = await source.run(entity, ctx)
+                        except BudgetExceeded:
+                            report.status, report.reason = "budget", "request budget spent"
+                            report.requests = budget.used
+                            return self._finish(report, started, budget)
+                        except Exception as exc:  # a source must not kill the run
+                            report.errors.append(f"{source.meta.name} on {entity.value}: {exc}")
+                            continue
+                        if source.meta.cache_ttl and result.complete:
+                            self.store.cache_set(
+                                cache_key,
+                                {
+                                    "entities": [e.model_dump(mode="json") for e in result.entities],
+                                    "claims": [c.model_dump(mode="json") for c in result.claims],
+                                },
+                                source.meta.cache_ttl,
+                            )
+
+                    # A source that was blocked or rate-limited must never look
+                    # like a source that found nothing.
+                    if not result.complete:
+                        detail = result.stats.get("status") or result.stats.get("reason") or ""
+                        report.incomplete.append(f"{source.meta.name}: {detail}".strip(": "))
+
+                    for e in result.entities:
+                        self.store.put_entity(e)
+                        if e.id not in report.entity_ids:
+                            report.entity_ids.append(e.id)
+                    for c in result.claims:
+                        self.store.put_claim(c)
+                        if c.id not in report.claim_ids:
+                            report.claim_ids.append(c.id)
+
+                    for c in result.claims:
+                        if c.object_id and c.object_id != entity.id:
+                            publish(c.object_id, depth + 1, self._claim_score(c))
+
+                    self.store.step(
+                        run_id,
+                        len(report.expanded),
+                        entity.id,
+                        depth,
+                        source.meta.name,
+                        len(self.store.all_claims()) - before_claims,
+                        len(self.store.all_entities()) - before_entities,
+                    )
+        except Exception as exc:  # pragma: no cover - defensive
+            report.status, report.reason = "error", str(exc)
+
+        return self._finish(report, started, budget)
+
+    def _claim_score(self, claim: Claim) -> float:
+        return self.store.assess(claim.subject_id, claim.predicate.value, claim.target).score
+
+    def _introduction_score(self, entity_id: str) -> float:
+        """How strongly anything in the graph connects this entity to its subject."""
+        best = 0.0
+        for claim in self.store.claims_about(entity_id):
+            best = max(best, self.store.assess(claim.subject_id, claim.predicate.value, claim.target).score)
+        return best
+
+    def _finish(self, report: RunReport, started: float, budget: Budget) -> RunReport:
+        report.elapsed = round(self._clock() - started, 3)
+        report.requests = budget.used
+        report.entities = len(self.store.all_entities())
+        report.claims = len(self.store.all_claims())
+        self.store.finish_run(report.run_id, report.status, report.reason, report.as_dict())
+        return report
+
+
+__all__ = ["RunConfig", "RunReport", "Runner", "Kind"]

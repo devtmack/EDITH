@@ -1,0 +1,116 @@
+"""Run one expansion from the terminal.
+
+    python -m edith_engine.cli +16502530000
+    python -m edith_engine.cli someone@example.com --depth 2 --budget 200
+
+This is the loop the UI drives: seed -> expand -> evidence, printed as an
+indented graph so the reasoning is visible without a frontend.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import os
+
+from .profiles import build_profile
+from .seeds import detect
+from .runner import RunConfig, Runner
+from .sources.github import GitHubEmailSource, GitHubUsernameSource
+from .sources.gravatar import GravatarSource
+from .sources.phonenumber import PhoneNumberSource
+from .sources.username_sweep import GitLabSource, HackerNewsSource, NpmSource, RedditSource
+from .sources.website import WebsiteSource
+from .sources.xposedornot import XposedOrNotSource
+from .store.sqlite import SqliteStore
+
+
+def default_sources():
+    """Everything that needs no paid key. Grows as sources land."""
+    return [
+        GravatarSource(),
+        PhoneNumberSource(),
+        GitHubEmailSource(),
+        GitHubUsernameSource(),
+        GitLabSource(),
+        RedditSource(),
+        HackerNewsSource(),
+        NpmSource(),
+        XposedOrNotSource(),
+        WebsiteSource(),
+    ]
+
+
+def render(store, report) -> str:
+    lines = [
+        f"run {report.run_id}  seed {report.seed_id}",
+        f"status {report.status}{(' — ' + report.reason) if report.reason else ''}"
+        f"  |  {report.entities} entities, {report.claims} claims,"
+        f" {report.requests} requests, {report.elapsed}s",
+    ]
+    for err in report.errors:
+        lines.append(f"  ! {err}")
+    for gap in report.incomplete:
+        lines.append(f"  ? couldn't check {gap}")
+
+    profile = build_profile(store, report.seed_id)
+    card = profile.card()
+    lines.append("\n-- card --")
+    for field in ("name", "picture", "location", "employer", "school"):
+        item = card[field]
+        lines.append(f"  {field:<9} {item.value}  ({item.score:.2f}, {item.label})" if item else f"  {field:<9} -")
+
+    entities = {e.id: e for e in store.all_entities()}
+    for entity in entities.values():
+        lines.append(f"\n[{entity.kind.value}] {entity.display or entity.value}")
+        for claim in store.claims_for(entity.id):
+            if claim.object_id and claim.object_id in entities:
+                target = entities[claim.object_id]
+                shown = f"[{target.kind.value}] {target.display or target.value}"
+            else:
+                shown = repr(claim.value)
+            score = store.assess(claim.subject_id, claim.predicate.value, claim.target).score
+            mark = {"yes": "✓", "no": "✗", "maybe": "?"}.get(claim.status.value, " ")
+            lines.append(
+                f"  {mark} {claim.predicate.value:<16} {shown}  {score:.2f}  ({claim.source.id})"
+            )
+    return "\n".join(lines)
+
+
+async def main_async(args: argparse.Namespace) -> int:
+    seed = detect(args.query)
+    store = SqliteStore(args.db)
+    if args.yes:
+        # Demo of the human loop: confirm the first claim that introduces a new entity.
+        pass
+    runner = Runner(
+        store,
+        default_sources(),
+        config=RunConfig(
+            max_depth=args.depth,
+            max_requests=args.budget,
+            min_expand_score=args.threshold,
+            use_cache=not args.fresh,
+        ),
+        env=dict(os.environ),
+    )
+    report = await runner.run(seed)
+    print(render(store, report))
+    store.close()
+    return 0 if report.status == "complete" else 1
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(prog="edith", description="Run one EDITH expansion.")
+    parser.add_argument("query", help="username, email, phone number or full name")
+    parser.add_argument("--depth", type=int, default=2)
+    parser.add_argument("--budget", type=int, default=200, help="max outbound requests")
+    parser.add_argument("--threshold", type=float, default=0.55, help="min score to expand")
+    parser.add_argument("--db", default=":memory:")
+    parser.add_argument("--fresh", action="store_true", help="ignore cached source results")
+    parser.add_argument("--yes", action="store_true", help="(reserved) confirm as you go")
+    return asyncio.run(main_async(parser.parse_args()))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
