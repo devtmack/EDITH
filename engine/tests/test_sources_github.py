@@ -32,6 +32,7 @@ PROFILE = {
     "blog": "https://mackdesk.com",
     "avatar_url": "https://avatars.githubusercontent.com/u/1",
     "twitter_username": "devtmack",
+    "email": "tyler@example.com",
     "followers": 3,
     "public_repos": 9,
     "created_at": "2026-01-01T00:00:00Z",
@@ -90,6 +91,7 @@ async def test_profile_fields_hang_off_the_account_not_the_email():
     assert Predicate.WORKS_AT in predicates
     assert Predicate.LOCATED_IN in predicates
     assert Predicate.COMMITTED_AT in predicates
+    assert Predicate.HAS_EMAIL in predicates, "a published profile email is a handle -> email path"
 
     names = {c.value for c in on_account if c.predicate is Predicate.HAS_NAME}
     assert any(c.object_id for c in on_account if c.predicate is Predicate.HAS_NAME)
