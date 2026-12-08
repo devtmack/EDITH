@@ -13,10 +13,16 @@ import traceback
 
 from .config import Settings
 from .db import Database
+from .inputs import USERNAME_RE
 from .modules import Module, modules_for
 
 log = logging.getLogger("edith.jobs")
 _STOP = object()
+
+# Kinds whose findings name accounts worth a case of their own. Only these pivot, and a
+# username case never does, so an email can't grow an endless tree of cases.
+PIVOT_KINDS = ("email", "phone")
+_CONFIDENCE_RANK = {"high": 0, "medium": 1, "low": 2}
 
 
 class JobRunner:
@@ -25,6 +31,7 @@ class JobRunner:
         self.inline = inline  # run jobs immediately in the caller's thread (tests)
         self._q: queue.Queue = queue.Queue()
         self._threads: list[threading.Thread] = []
+        self._pivot_lock = threading.Lock()
 
     def start(self) -> None:
         if self.inline or self._threads:
@@ -84,3 +91,45 @@ class JobRunner:
             return
         self.db.add_findings(case_id, job_id, module.name, result.findings)
         self.db.finish_job(job_id, "done", result.message, result.stats)
+        try:
+            self._maybe_pivot(case_id, kind, query)
+        except Exception:  # a pivot must never take the worker down
+            log.warning("pivot for case %s failed: %s", case_id, traceback.format_exc())
+
+    def _pivot_candidates(self, case_id: int, query: str) -> list[str]:
+        """Usernames the case found, best confidence first, each once, never the case's own query."""
+        best: dict[str, tuple[int, str]] = {}
+        for f in self.db.findings_for(case_id):
+            if f["data"].get("lead"):  # search links and ideas are not accounts
+                continue
+            rank = _CONFIDENCE_RANK.get(f.get("confidence") or "medium", 3)
+            for u in f["data"].get("usernames") or []:
+                u = str(u).strip()
+                if not u or not USERNAME_RE.match(u) or u.lower() == query.lower():
+                    continue
+                key = u.lower()
+                if key not in best or rank < best[key][0]:
+                    best[key] = (rank, u)
+        return [v[1] for _k, v in sorted(best.items(), key=lambda kv: (kv[1][0], kv[0]))]
+
+    def _maybe_pivot(self, case_id: int, kind: str, query: str) -> None:
+        """One email or phone search, then a case of its own for each account it named.
+
+        Runs when the last job of the case finishes. A username case never pivots, and a
+        username already searched anywhere is never searched again.
+        """
+        if not self.settings.auto_pivot or kind not in PIVOT_KINDS:
+            return
+        with self._pivot_lock:
+            if any(j["status"] in ("queued", "running") for j in self.db.jobs_for(case_id)):
+                return  # more of this case's modules are still to run
+            made = sum(1 for c in self.db.child_cases(case_id) if c["kind"] == "username")
+            for username in self._pivot_candidates(case_id, query):
+                if made >= self.settings.auto_pivot_max:
+                    return
+                if self.db.cases_with_query("username", username):
+                    continue
+                child = self.db.create_case("username", username, parent_id=case_id)
+                log.info("case %s named %r: searching it as case %s", case_id, username, child)
+                self.submit_case(child, "username", username)
+                made += 1
