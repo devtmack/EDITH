@@ -17,42 +17,31 @@ Keep the shape of each line exactly: `- D<n> — <title> — <state> — <who> �
 
 ## OPEN
 
-### D5 — two more username platforms · ~1h · code
+### D8 — one-command demo · ~20m · code
 
-Files: `engine/src/edith_engine/sources/username_sweep.py`, `engine/tests/test_sources_username_sweep.py`.
+New `engine/scripts/try.sh`: `./scripts/try.sh torvalds` should run one search and print the
+card without the user knowing anything about Python. Create a `.venv` and
+`pip install -e ".[dev]"` if `edith_engine` is not importable, then exec
+`python -m edith_engine.cli "$@"`. Must work on a normal machine (this Mac's relocated Python is
+a special case: detect a broken venv and print the `PYTHONHOME` workaround instead of failing
+cryptically). Add two lines to the README. No engine code changes.
 
-Subclass `UsernamePlatform` (copy `DevToSource`). **Probe each candidate live first** with a real
-handle and a fake one; add it only if the real one is a positive hit and the fake is a clean
-negative. If it does not discriminate, say so and try another. Register it in
-`default_sources()` in `cli.py`. Tests offline, using the fake-transport pattern.
-Acceptance: 220+ tests pass; your report shows both probe results.
+### C6 — mirror and canonical-platform taxonomy · ~1h · research, no repo
 
-### D6 — Twilio Lookup · ~1.5h · code, no keys needed to test
-
-New `engine/src/edith_engine/sources/twilio.py`. `accepts={Kind.PHONE}`, `Cost.PAID`,
-`requires=("TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN")` so it is off without keys.
-`GET https://lookups.twilio.com/v2/PhoneNumbers/{e164}` with basic auth. Claims: `HAS_CARRIER`
-(literal, `Basis.PLATFORM`); when `TWILIO_CALLER_NAME=true` and a name comes back, `HAS_NAME`
-to a `Kind.NAME` entity with `Match.EXACT`. A 401 is reported as `complete=False`, never
-swallowed. Tests mocked.
-
-### D7 — operations runbook · ~1h · docs only
-
-New `engine/docs/OPERATIONS.md`: putting the engine and the Flowsint stack on one VM from
-`docker-compose.engine.yml` + `flowsint/docker-compose.prod.yml`, the env vars that matter
-(`EDITH_ENGINE_TOKEN`, `EDITH_DB_PATH`, `GITHUB_TOKEN`, `EDITH_MAIGRET`), backing up and
-restoring `/data`, rotating the engine token, upgrading, and the first three things to check
-when the UI says the engine is unreachable. Read `ARCHITECTURE.md` and `UPSTREAM.md` first.
+Maigret lists mirrors and monitoring front-ends as their own sites (`nitter.net`,
+`dumpor.com`, `gramho.com`, `api.memory.lol`). An account found there is published under the
+mirror's domain, which invents a platform that does not exist. Read
+`engine/src/edith_engine/sources/maigret.py` and the Maigret site list, then produce
+`engine/docs/research/C6-mirrors.md`: a table of domain → canonical platform (or "standalone"),
+covering the top ~100 ranked sites, with a one-line justification each. Research only; the lead
+decides how to apply it.
 
 ## CLAIMED
 
+- D5 — two more username platforms — CLAIMED — Claude Duet — 2026-12-08T21:15Z — PR into engine/v2
+- D6 — Twilio Lookup — CLAIMED — Claude Duet — 2026-12-08T21:15Z — PR into engine/v2
+- D7 — operations runbook — CLAIMED — Claude Duet — 2026-12-08T21:15Z — PR into engine/v2
 - C5 — red-team the confidence model — CLAIMED — ChatGPT — 2026-12-08T21:03Z — research/c5-confidence-review
-
-Read `engine/ARCHITECTURE.md` §4, `engine/src/edith_engine/model/confidence.py`, and
-`engine/docs/research/C1-maigret-confidence.md`. Find the cases where the numbers mislead —
-e.g. one platform-observed handle at 0.63, two weak third-party hits outscoring a single
-strong one, `no` marks that should propagate further. Give 5–8 worked examples with the
-arithmetic, and a concrete proposed change for each. No code.
 
 ## DONE — awaiting lead review
 
