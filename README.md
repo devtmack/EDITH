@@ -269,7 +269,7 @@ osint.mackdesk.com. The engine (`edith/`), a JSON API that runs the lookups and 
 cases, runs in Docker on a server behind a Cloudflare Tunnel (no open ports). Cloudflare
 Access guards both, and EDITH's own login sits behind that. The server can pull `main`
 from GitHub every 15 minutes and rebuild, so merging a PR deploys it.
-Step by step, including Oracle's signup choices and its idle-server rule:
+Step by step:
 [docs/DEPLOY.md](docs/DEPLOY.md).
 
 The same setup runs anywhere with Docker: `docker compose up -d` with a `.env` next to
