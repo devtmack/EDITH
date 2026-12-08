@@ -77,8 +77,11 @@ async function route() {
     if (!state.csrf) await loadSession();
     if (path === "/login") return state.user ? go("/", true) : showLogin();
     if (!state.user) return go("/login", true);
+    if (path === "/profiles" || path === "/profiles/") return await showProfiles();
+    const pm = path.match(PROFILE_PATH);
+    if (pm) return await showProfile(pm[1]);
     const m = path.match(/^\/cases\/(\d+)\/?$/);
-    if (m) return await showCase(Number(m[1]));
+    if (m) return await showCase(Number(m[1]), { pane: location.hash.slice(1) });
     if (path !== "/") return go("/", true);
     return await showHome();
   } catch (e) {
@@ -139,7 +142,7 @@ async function showHome({ error = "", imageError = "" } = {}) {
   const on = modules.filter((m) => m.on).length;
   paint("EDITH", h`${nav({
     crumbs: h`<span class="div crumb"></span><span class="muted crumb">Investigations</span>`,
-    tabs: h`<a class="tab sel" href="#search">${icon("search")}Search</a><a class="tab" href="#cases">${icon("th")}Cases</a><a class="tab" href="#modules">${icon("layers")}Modules</a>`,
+    tabs: h`<a class="tab sel" href="#search">${icon("search")}Search</a><a class="tab" href="#cases">${icon("th")}Cases</a><a class="tab" href="#modules">${icon("layers")}Modules</a><a class="tab" href="/profiles">${icon("people")}People</a>`,
   })}
 <main class="ws">
   <aside class="panel left" id="search">
@@ -429,8 +432,8 @@ function inspector(data, kinds, textKinds) {
       <tr><td>Type</td><td>${kinds[c.kind] || c.kind}</td></tr>
       <tr><td>Accounts</td><td>${graph.accounts}</td></tr>
       ${graph.breaches ? h`<tr><td>Breaches</td><td>${graph.breaches} (names only)</td></tr>` : ""}
-      ${(profile.avatars || []).length ? h`<tr><td>Pictures</td><td><a href="#pictures">${profile.avatars.length}</a></td></tr>` : ""}
-      ${(profile.timeline || []).length ? h`<tr><td>Dated events</td><td><a href="#timeline">${profile.timeline[0].date} to ${profile.timeline[profile.timeline.length - 1].date}</a></td></tr>` : ""}
+      ${(profile.avatars || []).length ? h`<tr><td>Pictures</td><td><a href="#findings" data-pane="findings">${profile.avatars.length}</a></td></tr>` : ""}
+      ${(profile.timeline || []).length ? h`<tr><td>Dated events</td><td><a href="#timeline" data-pane="timeline">${profile.timeline[0].date} to ${profile.timeline[profile.timeline.length - 1].date}</a></td></tr>` : ""}
       ${profile.cases.length > 1 ? h`<tr><td>Linked cases</td><td>${profile.cases.map((lc, i) => h`<a href="/cases/${lc.id}">${lc.query}</a>${i < profile.cases.length - 1 ? ", " : ""}`)}</td></tr>` : ""}
       ${rows.filter(([k]) => idents[k] && idents[k].length).map(([k, label]) => h`<tr><td>${label}</td><td>${idents[k].slice(0, 25).map(([v, cnt]) => h`<span class="tag min">${k === "links" ? ext(v, v) : v}${cnt > 1 ? ` ×${cnt}` : ""}</span> `)}</td></tr>`)}
       ${Object.keys(profile.corroborated || {}).length ? h`<tr><td>Confirmed by 2+ tools</td><td>${Object.entries(profile.corroborated).map(([d, mods]) => h`<span class="tag ok">${d} (${mods.join(", ")})</span> `)}</td></tr>` : ""}
@@ -443,17 +446,43 @@ function inspector(data, kinds, textKinds) {
   </div>`);
 }
 
-async function showCase(caseId, { keepSelection = false } = {}) {
-  const [meta, data] = await Promise.all([loadMeta(), api(`/cases/${caseId}`)]);
+const PANE_ICON = { graph: "graph", findings: "th", timeline: "time", notes: "edit" };
+const PANE_LABEL = { graph: "Graph", findings: "Findings", timeline: "Timeline", notes: "Notes" };
+
+function paneBody(name, active, inner, cls = "", id = "") {
+  return h`<div class="${cls}"${id ? h` id="${id}"` : ""} data-pane-body="${name}"${active === name ? "" : raw(" hidden")}>${inner}</div>`;
+}
+
+function caseTabs(pane, names) {
+  return h`${names.map((n) => h`<a class="tab${pane === n ? " sel" : ""}" href="#${n}" data-pane="${n}">${icon(PANE_ICON[n])}${PANE_LABEL[n]}</a>`)}`;
+}
+
+// Switch the center pane without re-rendering: tabs are views, not scroll anchors.
+function showPane(name) {
+  state.pane = name;
+  document.querySelectorAll("[data-pane-body]").forEach((el) => { el.hidden = el.dataset.paneBody !== name; });
+  document.querySelectorAll("a[data-pane]").forEach((a) => a.classList.toggle("sel", a.dataset.pane === name));
+}
+
+async function showCase(caseId, { keepSelection = false, pane: wanted = "" } = {}) {
+  const meta = await loadMeta();
+  const [data, people] = await Promise.all([
+    api(`/cases/${caseId}`),
+    meta.profiles && meta.profiles.on ? api("/profiles") : Promise.resolve({ profiles: [] }),
+  ]);
   if (!keepSelection) state.selected = "n0";
   const { kinds, text_kinds: textKinds } = meta;
   const { case: c, jobs, groups, profile, active, graph, years, photo } = data;
   const title = c.title;
+  const events = c.kind !== "image" ? profile.timeline || [] : [];
+  const names = [...(graph.nodes.length ? ["graph"] : []), "findings", ...(years.length || events.length ? ["timeline"] : []), "notes"];
+  const pane = names.includes(wanted) ? wanted : names[0];
+  state.pane = pane;
   const injection = groups.flatMap((g) => g.items).map((f) => f.data && f.data.agent && f.data.agent.injection_warning).filter(Boolean);
 
   paint(`${title} · EDITH`, h`${nav({
     crumbs: h`<span class="div crumb"></span><a class="muted crumb" href="/">Investigations</a>${icon("chevron-right", "crumb muted")}<span class="crumb crumb-q">${kinds[c.kind] || c.kind}: ${title}</span>`,
-    tabs: h`${graph.nodes.length ? h`<a class="tab sel" href="#graph">${icon("graph")}Graph</a>` : ""}<a class="tab${graph.nodes.length ? "" : " sel"}" href="#findings">${icon("th")}Findings</a>${(profile.timeline || []).length ? h`<a class="tab" href="#timeline">${icon("time")}Timeline</a>` : years.length ? h`<a class="tab" href="#breach-years">${icon("time")}Timeline</a>` : ""}<a class="tab" href="#notes">${icon("edit")}Notes</a>`,
+    tabs: caseTabs(pane, names),
   })}
 <main class="ws">
   <aside class="panel left">
@@ -470,6 +499,20 @@ async function showCase(caseId, { keepSelection = false } = {}) {
         <button class="btn danger" data-action="delete" data-case="${c.id}">${icon("trash")}Delete</button>
       </div>
     </div>
+    ${data.saved_profiles.length ? h`<div class="gh"><span>SAVED PERSON</span><span>${data.saved_profiles.length}</span></div>
+    <p class="note">This search term is already on a saved person.</p>
+    <ul class="list">${data.saved_profiles.map((sp) => h`<li class="row"><a href="/profiles/${sp.id}">${icon("people")}<span>${sp.label}</span></a><span class="sp"></span><span class="tag ${sp.confirm === "yes" ? "ok" : "min"}">${sp.confirm}</span></li>`)}</ul>` : ""}
+    ${meta.profiles && meta.profiles.on && ["username", "email", "phone", "name"].includes(c.kind) ? h`
+    <div class="gh"><span>SAVE TO A PERSON</span></div>
+    <form data-action="save-case" data-case="${c.id}" class="stack sec">
+      <label class="fg">Person
+        <span class="select"><select name="profile_id" aria-label="Person">
+          <option value="">New person: ${title}</option>
+          ${people.profiles.map((pp) => h`<option value="${pp.id}">${pp.label}</option>`)}
+        </select></span></label>
+      <button class="btn">${icon("people")}Save findings</button>
+      <p class="note">Saves this case and its linked cases. Everything arrives unset; marks already on the person are kept.</p>
+    </form>` : ""}
     <div class="gh"><span>MODULES</span><span>${jobs.length}</span></div>
     <ul class="list jobs">${jobs.map((j) => h`
       <li class="row tall">${icon(JOB_ICON[j.status] || "disable")}<div class="t"><b>${data.labels[j.module] || j.module}</b>${j.message ? h`<span class="wrap">${j.message}</span>` : ""}</div><span class="tag ${JOB_TAG[j.status] || "min"}">${j.status}</span></li>`)}
@@ -482,10 +525,8 @@ async function showCase(caseId, { keepSelection = false } = {}) {
   </aside>
 
   <section class="center">
-    ${graph.nodes.length ? graphView(graph) : ""}
-    ${years.length ? timeline(years, graph.breaches) : ""}
-    <div class="scroll pad" id="findings">
-    ${c.kind === "image" ? h`<section class="card photo">
+    ${graph.nodes.length ? paneBody("graph", pane, graphView(graph)) : ""}
+    ${paneBody("findings", pane, h`${c.kind === "image" ? h`<section class="card photo">
       <div class="ph"><h2>${icon("media")}Photo</h2></div>
       <img src="/api/images/${c.query}.jpg" alt="Uploaded photo">
       <p class="note mono">SHA-256 ${c.query}${photo && photo.uploaded ? ` · uploaded ${photo.uploaded} UTC` : ""}</p>
@@ -493,21 +534,20 @@ async function showCase(caseId, { keepSelection = false } = {}) {
     </section>` : ""}
     ${!groups.length ? h`<div class="empty">${icon(active ? "time" : "search")}<h3>${active ? "Waiting for results" : "Nothing found"}</h3><p class="muted">${active ? "Modules are still running." : "No module found anything for this search."}</p></div>` : ""}
     ${c.kind !== "image" ? picturesCard(profile.avatars) : ""}
-    ${c.kind !== "image" ? timelineCard(profile.timeline, data.labels) : ""}
-    ${groups.map((g) => groupCard(c.id, g))}
-    </div>
+    ${groups.map((g) => groupCard(c.id, g))}`, "scroll pad", "findings")}
+    ${years.length || events.length ? paneBody("timeline", pane, h`${years.length ? timeline(years, graph.breaches) : ""}
+      ${events.length ? h`<div class="pad">${timelineCard(events, data.labels)}</div>` : ""}`) : ""}
+    ${paneBody("notes", pane, h`<div class="ph"><h2>${icon("edit")}Notes</h2></div>
+      <form data-action="note" data-case="${c.id}" class="stack sec">
+        <textarea class="input" name="note" rows="8" aria-label="Case notes">${c.note}</textarea>
+        <button class="btn">${icon("document")}Save note</button>
+      </form>
+      <p class="note">Notes stay on this case. They are not evidence and don't change confidence.</p>`, "scroll pad", "notes")}
   </section>
 
   <aside class="panel right">
     <div class="ph"><h2>Object</h2></div>
     <div class="scroll">${inspector(data, kinds, textKinds)}</div>
-    <div class="notes" id="notes">
-      <div class="ph"><h2>Notes</h2></div>
-      <form data-action="note" data-case="${c.id}" class="stack sec">
-        <textarea class="input" name="note" rows="4" aria-label="Case notes">${c.note}</textarea>
-        <button class="btn">${icon("document")}Save note</button>
-      </form>
-    </div>
   </aside>
 </main>`);
   if (graph.nodes.length) pick(state.selected);
@@ -522,8 +562,14 @@ function refreshIfIdle() {
     return;
   }
   const m = location.pathname.match(/^\/cases\/(\d+)\/?$/);
-  const p = m ? showCase(Number(m[1]), { keepSelection: true }) : showHome();
-  p.catch((e) => { if (!(e instanceof Redirected)) state.timer = setTimeout(refreshIfIdle, 5000); });
+  const pane = state.pane;
+  const center = document.querySelector(".center");
+  const top = center ? center.scrollTop : 0;
+  const p = m ? showCase(Number(m[1]), { keepSelection: true, pane }) : showHome();
+  p.then(() => {
+    const el = document.querySelector(".center");  // re-render resets scroll; put it back
+    if (el) el.scrollTop = top;
+  }).catch((e) => { if (!(e instanceof Redirected)) state.timer = setTimeout(refreshIfIdle, 5000); });
 }
 
 // Click or press Enter on a graph node to show it in the inspector.
@@ -533,6 +579,244 @@ function pick(id) {
   document.querySelectorAll(".obj").forEach((o) => { o.hidden = o.id !== "obj-" + id; });
   document.querySelectorAll("[data-obj]").forEach((n) => n.classList.toggle("sel", n.dataset.obj === id));
   document.querySelectorAll(".edge").forEach((e) => e.classList.toggle("sel", e.dataset.a === id || e.dataset.b === id));
+}
+
+
+// ---- people ---------------------------------------------------------------------
+
+const PROFILE_PATH = /^\/profiles\/([0-9a-f]{32})\/?$/;
+const MARK_LABEL = { yes: "Yes", maybe: "Maybe", no: "No", unset: "Unset" };
+const MARK_ICON = { yes: "tick-circle", maybe: "info-sign", no: "cross", unset: "dot" };
+const PKIND_ICON = { username: "person", email: "envelope", phone: "phone", ip: "globe-network",
+  name: "id-number", account: "social-media", url: "link" };
+
+function profileKindLabel(meta, kind) {
+  return (meta.profile_kinds && meta.profile_kinds[kind]) || kind;
+}
+
+function markBar(kind, pid, id, state) {
+  return h`<span class="marks" role="group" aria-label="Mark as">${["yes", "maybe", "no", "unset"].map((s) => h`
+    <button class="btn min mark${state === s ? " on " + s : ""}" data-action="mark" data-kind="${kind}"
+      data-profile="${pid}" data-id="${id}" data-state="${s}" aria-pressed="${state === s}"
+      title="Mark ${MARK_LABEL[s]}">${icon(MARK_ICON[s])}<span class="hide-s">${MARK_LABEL[s]}</span></button>`)}</span>`;
+}
+
+function sourceChips(sources) {
+  if (!sources || !sources.length) return h`<span class="muted small">no source recorded</span>`;
+  return h`<span class="chips">${sources.slice(0, 8).map((s) => h`<span class="tag min" title="${s.confidence ? "confidence " + s.confidence : ""}">${s.site || s.module}${s.case_id ? " #" + s.case_id : ""}</span>`)}${sources.length > 8 ? h`<span class="muted small">+${sources.length - 8} more</span>` : ""}</span>`;
+}
+
+function cardTable(card) {
+  const row = (label, f) => h`<tr><td>${label}</td><td>${f.value
+    ? h`<span class="mono">${f.value}</span><div class="small muted">${f.state} · ${f.why}</div>`
+    : h`<span class="muted small">${f.why || "not known"}</span>`}</td></tr>`;
+  return h`<table class="props">
+    ${row("Name", card.name)}${row("Picture", card.picture)}${row("Primary IP", card.primary_ip)}
+    ${row("Home address", card.home_address)}${row("Most frequent address", card.frequent_address)}
+    ${row("Pin", card.pin)}
+  </table>`;
+}
+
+function peopleNav(active, meta) {
+  const tabs = h`<a class="tab" href="/">${icon("search")}Search</a><a class="tab${active === "people" ? " sel" : ""}" href="/profiles">${icon("people")}People</a>`;
+  return nav({
+    crumbs: h`<span class="div crumb"></span><a class="muted crumb" href="/">Investigations</a>${icon("chevron-right", "crumb muted")}<span class="crumb">${active === "people" ? "People" : "Person"}</span>`,
+    tabs: meta && meta.profiles && meta.profiles.on === false ? "" : tabs,
+  });
+}
+
+async function showProfiles({ error = "" } = {}) {
+  const meta = await loadMeta();
+  if (!meta.profiles.on) {
+    paint("People · EDITH", h`${peopleNav("people", meta)}<main class="ws single"><section class="center">
+      <div class="empty">${icon("shield")}<h3>Saved people are off</h3><p class="muted">${meta.profiles.reason}</p></div>
+    </section></main>`);
+    return;
+  }
+  const { profiles } = await api("/profiles");
+  paint("People · EDITH", h`${peopleNav("people", meta)}
+<main class="ws">
+  <aside class="panel left">
+    <div class="ph"><h2>New person</h2></div>
+    <div class="sec">
+      ${error ? h`<p class="callout danger">${icon("error")}<span>${error}</span></p>` : ""}
+      <form data-action="profile-new" class="stack">
+        <label class="fg">Name <input class="input" name="label" required maxlength="200" placeholder="Who this is" aria-label="Name"></label>
+        <label class="fg">Notes <textarea class="input" name="notes" rows="4" placeholder="Optional" aria-label="Notes"></textarea></label>
+        <button class="btn primary wide">${icon("add")}Create person</button>
+      </form>
+    </div>
+    <div class="ph"><h2>How it works</h2></div>
+    <p class="note">Every saved person keeps their identifiers, the links between them and their facts, in a store encrypted with EDITH_PROFILE_KEY. Marks are yes / no / maybe: a "no" is kept, so the same thing found again doesn't come back as new.</p>
+    <p class="note">A search whose identifier is already on a person shows that person on the case page, and you can save the case's findings onto them.</p>
+  </aside>
+  <section class="center">
+    <div class="tool"><span class="tool-title">${icon("people")}People</span><span class="sp"></span>
+      <span class="small muted">${plural(profiles.length, "person")}</span></div>
+    <div class="scroll pad">
+      ${!profiles.length ? h`<div class="empty">${icon("people")}<h3>No saved people yet</h3><p class="muted">Create one on the left, or save a case to a new person from its page.</p></div>` : h`
+      <table class="table">
+        <thead><tr><th></th><th>Name</th><th>Identifiers</th><th>Facts</th><th class="hide-s">Pin</th><th class="hide-s">Updated (UTC)</th></tr></thead>
+        <tbody>${profiles.map((p) => h`<tr>
+          <td>${p.picture ? h`<a href="${p.picture}" rel="noopener noreferrer" target="_blank">${icon("media")}</a>` : h`<span class="muted">${icon("person")}</span>`}</td>
+          <td class="q"><a href="/profiles/${p.id}">${p.label}</a></td>
+          <td>${p.identifiers}</td>
+          <td>${p.facts}</td>
+          <td class="hide-s">${p.pin || h`<span class="muted">—</span>`}</td>
+          <td class="muted hide-s">${p.updated_at}</td>
+        </tr>`)}</tbody>
+      </table>`}
+    </div>
+  </section>
+  <aside class="panel right">
+    <div class="ph"><h2>Totals</h2></div>
+    <div class="scroll pad">
+      <table class="kv">
+        <tr><th>People</th><td>${profiles.length}</td></tr>
+        <tr><th>Identifiers</th><td>${profiles.reduce((n, p) => n + p.identifiers, 0)}</td></tr>
+        <tr><th>Facts</th><td>${profiles.reduce((n, p) => n + p.facts, 0)}</td></tr>
+        <tr><th>With a pin</th><td>${profiles.filter((p) => p.pin).length}</td></tr>
+      </table>
+      <p class="note">Pictures and pins come from what the lookups found and what you marked. Nothing is guessed into a fact.</p>
+    </div>
+  </aside>
+</main>`);
+}
+
+async function showProfile(id, { error = "" } = {}) {
+  const [meta, data, list] = await Promise.all([loadMeta(), api(`/profiles/${id}`), api("/profiles")]);
+  const { profile: p, card, links, outside } = data;
+  const others = list.profiles.filter((x) => x.id !== id);
+  const ids = p.identifiers;
+  const kindOptions = Object.keys(meta.profile_kinds || { username: 1, email: 1, phone: 1, ip: 1, name: 1, account: 1, url: 1 });
+  paint(`${p.label} · EDITH`, h`${peopleNav("person", meta)}
+<main class="ws">
+  <aside class="panel left">
+    <div class="ph"><h2>Person</h2></div>
+    <div class="sec">
+      <div class="subject">
+        <span class="ibadge">${icon("people")}</span>
+        <div><h1 class="mono">${p.label}</h1><span class="small muted">saved ${p.created_at} UTC · updated ${p.updated_at} UTC</span></div>
+      </div>
+      <div class="btnrow">
+        <button class="btn danger" data-action="profile-delete" data-profile="${p.id}">${icon("trash")}Delete</button>
+      </div>
+    </div>
+    <div class="gh"><span>THE CARD</span><span>${card.name.state === "unknown" ? "0" : "5"} fields</span></div>
+    ${cardTable(card)}
+    ${error ? h`<p class="callout danger pad-x">${icon("error")}<span>${error}</span></p>` : ""}
+    <div class="gh"><span>LABEL AND NOTES</span></div>
+    <form data-action="profile-edit" data-profile="${p.id}" class="stack sec">
+      <label class="fg">Name <input class="input" name="label" value="${p.label}" maxlength="200" aria-label="Name"></label>
+      <label class="fg">Notes <textarea class="input" name="notes" rows="5" aria-label="Notes">${p.notes}</textarea></label>
+      <button class="btn">${icon("document")}Save</button>
+    </form>
+    <div class="gh"><span>MERGE INTO THIS PERSON</span></div>
+    <form data-action="merge" data-profile="${p.id}" class="stack sec">
+      <label class="fg">Another person
+        <span class="select"><select name="drop" aria-label="Person to merge in" required>
+          <option value="">Choose…</option>
+          ${others.map((o) => h`<option value="${o.id}">${o.label}</option>`)}
+        </select></span></label>
+      <button class="btn"${others.length ? "" : raw(" disabled")}>${icon("git-branch")}Merge, keeping this one</button>
+      <p class="note">Sources are combined and the stronger mark wins. The other person is deleted.</p>
+    </form>
+  </aside>
+
+  <section class="center">
+    <div class="tool"><span class="tool-title">${icon("person")}Identifiers</span><span class="sp"></span>
+      <span class="small muted">${plural(ids.length, "identifier")}</span></div>
+    <div class="scroll pad">
+      ${!ids.length ? h`<div class="empty">${icon("person")}<h3>Nothing identified yet</h3><p class="muted">Add a username, email, phone, IP, name, account or link below.</p></div>` : h`
+      <table class="table">
+        <thead><tr><th>Type</th><th>Value</th><th>Mark</th><th class="hide-s">Sources</th><th></th></tr></thead>
+        <tbody>${ids.map((i) => h`<tr>
+          <td><span class="tag min">${icon(PKIND_ICON[i.kind] || "tag")}${profileKindLabel(meta, i.kind)}</span></td>
+          <td class="mono">${i.value}${i.shared_with.length ? h`<div class="small muted">also on ${plural(i.shared_with.length, "other profile")}</div>` : ""}</td>
+          <td>${markBar("ident", p.id, i.id, i.confirm)}</td>
+          <td class="hide-s">${sourceChips(i.sources)}</td>
+          <td><button class="btn min" data-action="ident-remove" data-profile="${p.id}" data-id="${i.id}" title="Remove from this person">${icon("trash")}</button></td>
+        </tr>`)}</tbody>
+      </table>`}
+      <section class="card"><div class="ph"><h2>${icon("add")}Add an identifier</h2></div>
+        <form data-action="ident-add" data-profile="${p.id}" class="stack sec">
+          <label class="fg">Type
+            <span class="select"><select name="kind" aria-label="Identifier type">${kindOptions.map((k) => h`<option value="${k}">${profileKindLabel(meta, k)}</option>`)}</select></span></label>
+          <label class="fg">Value <input class="input" name="value" required placeholder="e.g. johndoe, name@example.com, +1 757 555 0100" aria-label="Identifier value"></label>
+          <button class="btn">${icon("add")}Add to ${p.label}</button>
+        </form>
+      </section>
+    </div>
+
+    <div class="tool"><span class="tool-title">${icon("document")}Facts</span><span class="sp"></span>
+      <span class="small muted">${plural(p.facts.length, "fact")}</span></div>
+    <div class="scroll pad">
+      ${!p.facts.length ? h`<div class="empty">${icon("document")}<h3>No facts yet</h3><p class="muted">A fact is anything else you know: a location, an employer, an address, a picture.</p></div>` : h`
+      <table class="table">
+        <thead><tr><th>Attribute</th><th>Value</th><th>Mark</th><th class="hide-s">Sources</th><th></th></tr></thead>
+        <tbody>${p.facts.map((f) => h`<tr>
+          <td><span class="tag min">${f.attribute}</span></td>
+          <td>${f.value}</td>
+          <td>${markBar("fact", p.id, f.id, f.confirm)}</td>
+          <td class="hide-s">${sourceChips(f.sources)}</td>
+          <td><button class="btn min" data-action="fact-delete" data-profile="${p.id}" data-id="${f.id}" title="Delete">${icon("trash")}</button></td>
+        </tr>`)}</tbody>
+      </table>`}
+      <section class="card"><div class="ph"><h2>${icon("add")}Add a fact</h2></div>
+        <form data-action="fact-add" data-profile="${p.id}" class="stack sec">
+          <label class="fg">Attribute <input class="input" name="attribute" required placeholder="location, address, employer, picture" pattern="[a-z][a-z0-9_]*" aria-label="Attribute"></label>
+          <label class="fg">Value <input class="input" name="value" required placeholder="Richmond, VA" aria-label="Value"></label>
+          <button class="btn">${icon("add")}Add fact</button>
+        </form>
+      </section>
+    </div>
+  </section>
+
+  <aside class="panel right">
+    <div class="ph"><h2>Links</h2><span class="small muted">${links.length}</span></div>
+    <div class="scroll">
+      ${!links.length ? h`<p class="note">No links yet. A link connects two identifiers: this email registered this username, this username logged in from this IP.</p>` : h`
+      <ul class="list">${links.map((l) => h`<li class="row tall">
+        ${icon(l.confirm === "no" ? "disable" : "link")}
+        <div class="t"><b class="mono">${l.a.value} ↔ ${l.b.value}</b><span>${l.relation} · ${l.sources.length ? l.sources.map((s) => s.site || s.module).slice(0, 3).join(", ") : "no source"}</span>
+          <div>${markBar("link", p.id, l.id, l.confirm)}</div></div>
+        <button class="btn min" data-action="link-delete" data-id="${l.id}" title="Delete link">${icon("trash")}</button>
+      </li>`)}</ul>`}
+      <div class="gh"><span>ADD A LINK</span></div>
+      <form data-action="link-add" data-profile="${p.id}" class="stack sec">
+        <label class="fg">First <span class="select"><select name="a" required aria-label="First identifier">${ids.map((i) => h`<option value="${i.id}">${i.kind}: ${i.value}</option>`)}</select></span></label>
+        <label class="fg">Second <span class="select"><select name="b" required aria-label="Second identifier">${ids.map((i) => h`<option value="${i.id}">${i.kind}: ${i.value}</option>`)}</select></span></label>
+        <label class="fg">Relation <input class="input" name="relation" value="seen_with" pattern="[a-z][a-z0-9_]*" aria-label="Relation"></label>
+        <button class="btn"${ids.length > 1 ? "" : raw(" disabled")}>${icon("link")}Link them</button>
+      </form>
+      <div class="gh"><span>LINKED, NOT ON THIS PERSON</span><span>${outside.length}</span></div>
+      ${!outside.length ? h`<p class="note">Nothing reached by a link is missing from this person.</p>` : h`
+      <ul class="list">${outside.map((o) => h`<li class="row">
+        ${icon(PKIND_ICON[o.kind] || "tag")}
+        <div class="t"><b class="mono">${o.value}</b><span>${profileKindLabel(meta, o.kind)}</span></div>
+        <button class="btn min" data-action="outside-add" data-profile="${p.id}" data-kind="${o.kind}" data-value="${o.value}" title="Add to this person">${icon("add")}</button>
+      </li>`)}</ul>`}
+    </div>
+  </aside>
+</main>`);
+}
+
+async function reloadPeople() {
+  const m = location.pathname.match(PROFILE_PATH);
+  if (m) return showProfile(m[1]);
+  return showProfiles();
+}
+
+// Turns a form submission into an api() call, then redraws the people page.
+async function peopleAction(form, call) {
+  try {
+    await call();
+    await reloadPeople();
+  } catch (e) {
+    if (!(e instanceof ApiError)) throw e;
+    if (e.status === 400 || e.status === 404) return alert(e.message);
+    throw e;
+  }
 }
 
 // ---- events ---------------------------------------------------------------------
@@ -585,9 +869,33 @@ document.addEventListener("submit", (ev) => {
         if (e instanceof ApiError && e.status === 400) return showHome({ imageError: e.message });
         throw e;
       }
+    } else if (action === "profile-new") {
+      const r = await api("/profiles", { method: "POST", json: { label: fd.get("label") || "", notes: fd.get("notes") || "" } });
+      go(`/profiles/${r.profile_id}`);
+    } else if (action === "profile-edit") {
+      await peopleAction(form, () => api(`/profiles/${form.dataset.profile}`, { method: "POST",
+        json: { label: fd.get("label") || "", notes: fd.get("notes") || "" } }));
+    } else if (action === "ident-add") {
+      await peopleAction(form, () => api(`/profiles/${form.dataset.profile}/identifiers`, { method: "POST",
+        json: { kind: fd.get("kind"), value: fd.get("value") || "" } }));
+    } else if (action === "fact-add") {
+      await peopleAction(form, () => api(`/profiles/${form.dataset.profile}/facts`, { method: "POST",
+        json: { attribute: fd.get("attribute") || "", value: fd.get("value") || "" } }));
+    } else if (action === "link-add") {
+      await peopleAction(form, () => api(`/profiles/${form.dataset.profile}/links`, { method: "POST",
+        json: { a: fd.get("a") || "", b: fd.get("b") || "", relation: fd.get("relation") || "seen_with" } }));
+    } else if (action === "merge") {
+      const drop = fd.get("drop");
+      if (!drop) return;
+      await peopleAction(form, () => api("/profiles/merge", { method: "POST",
+        json: { keep: form.dataset.profile, drop } }));
+    } else if (action === "save-case") {
+      const r = await api(`/cases/${form.dataset.case}/save`, { method: "POST",
+        json: { profile_id: fd.get("profile_id") || null } });
+      go(`/profiles/${r.profile_id}`);
     } else if (action === "note") {
       await api(`/cases/${form.dataset.case}/note`, { method: "POST", json: { note: fd.get("note") || "" } });
-      await showCase(Number(form.dataset.case), { keepSelection: true });
+      await showCase(Number(form.dataset.case), { keepSelection: true, pane: state.pane });
     }
   }).catch(showError);
 });
@@ -607,6 +915,27 @@ document.addEventListener("click", (ev) => {
       } else if (action === "delete") {
         await api(`/cases/${btn.dataset.case}/delete`, { method: "POST" });
         go("/");
+      } else if (action === "mark") {
+        const pid = btn.dataset.profile || "", link = btn.dataset.id, kind = btn.dataset.kind;
+        const path = kind === "ident" ? `/profiles/${pid}/identifiers/${link}/confirm`
+          : kind === "fact" ? `/profiles/${pid}/facts/${link}/confirm`
+          : `/profiles/links/${link}/confirm`;
+        await peopleAction(btn, () => api(path, { method: "POST", json: { state: btn.dataset.state } }));
+      } else if (action === "ident-remove") {
+        await peopleAction(btn, () => api(`/profiles/${btn.dataset.profile}/identifiers/${btn.dataset.id}/remove`,
+          { method: "POST" }));
+      } else if (action === "fact-delete") {
+        await peopleAction(btn, () => api(`/profiles/${btn.dataset.profile}/facts/${btn.dataset.id}/delete`,
+          { method: "POST" }));
+      } else if (action === "link-delete") {
+        await peopleAction(btn, () => api(`/profiles/links/${btn.dataset.id}/delete`, { method: "POST" }));
+      } else if (action === "outside-add") {
+        await peopleAction(btn, () => api(`/profiles/${btn.dataset.profile}/identifiers`, { method: "POST",
+          json: { kind: btn.dataset.kind, value: btn.dataset.value } }));
+      } else if (action === "profile-delete") {
+        if (!window.confirm("Delete this person? Identifiers no other person holds go with them.")) return;
+        await api(`/profiles/${btn.dataset.profile}/delete`, { method: "POST" });
+        go("/profiles");
       }
     }).catch(showError);
     return;
@@ -618,6 +947,13 @@ document.addEventListener("click", (ev) => {
       const o = document.getElementById("obj-" + node.dataset.obj);
       if (o) o.scrollIntoView({ behavior: "smooth", block: "start" });
     }
+    return;
+  }
+  const paneLink = ev.target.closest("a[data-pane]");
+  if (paneLink) {
+    ev.preventDefault();
+    showPane(paneLink.dataset.pane);
+    history.replaceState(null, "", "#" + paneLink.dataset.pane);
     return;
   }
   const a = ev.target.closest("a[href]");

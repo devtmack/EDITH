@@ -72,6 +72,9 @@ identifiers to pivot on are suggested. README.md has the full module table.
   (unset, yes, no, maybe). Values are encrypted with AES-256-GCM under
   `EDITH_PROFILE_KEY`; lookups use HMAC-SHA256 blind indexes. Without a key the store
   stays off. Linking uses identifiers, metadata and the owner's marks.
+  `api.py` serves `/api/profiles/*` and `/api/cases/{id}/save`; `card.py` resolves a
+  person into name, picture, primary IP, home address, most frequent address and a
+  place pin, each with provenance. The site's People pages are in `web/public/app.js`.
 - Login throttle (`edith/auth.py`, `LoginThrottle`): after 5 failed logins within
   300 seconds, logins are refused until the window passes.
 
@@ -91,7 +94,7 @@ edith/              engine (Python, FastAPI JSON API)
   enrich.py         profile fields (pictures, dates, bio, counts) into one shape
   avatars.py        fetches profile pictures for the site, public addresses only
   modules/          one file per lookup module
-  profiles/         encrypted per-person profile store and identifier graph
+  profiles/         encrypted per-person profile store, identifier graph, card, API
   geo/              photo metadata, geolocation backends, OSM and Google clients, scoring
 web/                website (Cloudflare Pages)
   public/           static site: index.html, app.js, icons.js, style.css, _headers

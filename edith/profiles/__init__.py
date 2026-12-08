@@ -3,6 +3,7 @@ person's identifiers. See store.py for the data model and security notes."""
 
 from __future__ import annotations
 
+from .card import Card, Field, normalize_place, resolve_card
 from .config import ProfileSettings
 from .crypto import DecryptError, ProfileKeyError, generate_key
 from .store import (
@@ -29,7 +30,8 @@ def open_store(settings: ProfileSettings | None = None) -> ProfileStore:
 
 
 __all__ = [
-    "CONFIRM_STATES", "DecryptError", "Fact", "Graph", "Identifier", "Link", "NotFound", "Profile",
+    "Card", "CONFIRM_STATES", "DecryptError", "Fact", "Field", "Graph", "Identifier", "Link", "normalize_place",
+    "NotFound", "Profile", "resolve_card",
     "ProfileIdentifier", "ProfileKeyError", "ProfileMatch", "ProfileSettings", "ProfileStore",
     "ProfileSummary", "Source", "generate_key", "open_store",
 ]
