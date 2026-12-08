@@ -1,0 +1,34 @@
+name: engine
+
+# The rebuilt backend: 220 tests, no network, no services.
+on:
+  push:
+    paths:
+      - "engine/**"
+      - ".github/workflows/engine.yml"
+  pull_request:
+    paths:
+      - "engine/**"
+      - ".github/workflows/engine.yml"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install the engine and its test tools
+        run: |
+          python -m pip install --upgrade pip
+          pip install "./engine[dev]"
+      - name: Test
+        run: pytest engine/tests
+        env:
+          # Tests are offline by design; make sure nothing tries to use these.
+          EDITH_MAIGRET: "0"
