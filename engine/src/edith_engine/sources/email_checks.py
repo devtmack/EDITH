@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass, field
+from urllib.parse import quote
 
 from ..model import Basis, Entity, Kind, Match, Predicate
 from ..sources.base import Cost, RateLimit, Source, SourceContext, SourceMeta, SourceResult
@@ -52,7 +53,8 @@ class EmailCheck:
 
 def _fill(value: object, email: str) -> object:
     if isinstance(value, str):
-        return value.replace("{email}", email)
+        # {email_q} is the URL-quoted form: a "+" in a local part means a space in a query.
+        return value.replace("{email_q}", quote(email, safe="@")).replace("{email}", email)
     if isinstance(value, dict):
         return {k: _fill(v, email) for k, v in value.items()}
     if isinstance(value, list):
@@ -157,4 +159,25 @@ class EmailChecksSource(Source):
 
 # One row per site. Add entries in batches, each verified against a known-registered
 # and a known-unregistered address. Keep them alphabetical.
-CATALOG: list[EmailCheck] = []
+CATALOG: list[EmailCheck] = [
+    EmailCheck(
+        name="X (Twitter)",
+        domain="x.com",
+        method="register",
+        url="https://api.twitter.com/i/users/email_available.json?email={email_q}",
+        verb="GET",
+        exists_if=('"taken":true',),
+        absent_if=('"taken":false',),
+        note="answers a plain boolean; verified unregistered 2026-12-08",
+    ),
+    EmailCheck(
+        name="Chess.com",
+        domain="chess.com",
+        method="register",
+        url="https://www.chess.com/callback/email/available?email={email_q}",
+        verb="GET",
+        exists_if=('"isEmailAvailable":false',),
+        absent_if=('"isEmailAvailable":true',),
+        note="an invalid address also answers false, but inputs are canonical addresses",
+    ),
+]
