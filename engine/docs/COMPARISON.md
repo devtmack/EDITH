@@ -8,7 +8,7 @@ they win, it says so. Numbers for EDITH are test-backed; theirs are their publis
 | Username sites checked | 620 | **1,016** (Maigret ranked top 1,000; 11,071 in the catalog) | `EDITH_MAIGRET_TOP` overrides. Deep run takes minutes. |
 | Email registration checks | 240 | 121 (holehe) + a data-driven catalog at 0 | Framework in `sources/email_checks.py`; coverage is now labour, not code. |
 | Email → accounts | 240 live modules + profile data | 121 live + Gravatar/GitHub/PGP/breaches | They return more profile fields per site. |
-| Username → email | **wins** — via infostealer logs, combo lists, people-search | published-only: GitHub profile/commit, Maigret profile fields, personal-site `mailto:` | Their edge here is stolen-credential corpora. Not implemented by design. |
+| Username → email | **wins on certainty** — infostealer logs, combo lists, people-search | published (GitHub profile/commit, Maigret profile fields, personal-site `mailto:`) + **guessed-and-verified** mailboxes (`sources/email_guess.py`) | A guessed mailbox that exists is a lead (0.28), not a fact: Gravatar proves the mailbox exists, not that the handle's owner controls it. |
 | Breach records | 40B+ records incl. contents | metadata only: which breach, date, data classes | HIBP/XON. No contents, ever. |
 | Infostealer logs | yes | **never** | Hard constraint. |
 | Licensed people-search | yes (`people_search`) | **connector built** (`sources/people_search.py`), off without `PDL_API_KEY` | PDL implemented against its documented v5 response; not yet run with a live key. |
