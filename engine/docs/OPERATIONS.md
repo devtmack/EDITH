@@ -199,3 +199,34 @@ which does honour the git sources. Two consequences for deployment:
 - Local verification of the Flowsint packages outside Docker requires `uv`, not pip.
 
 The engine itself has no such constraint: `pip install "./engine[dev]"` is enough.
+
+
+## Bringing the UI up (engine + Flowsint together)
+
+`flowsint/docker-compose.edith.yml` is an overlay on Flowsint's production compose. It
+exists because the prod file pulls prebuilt `ghcr.io/flowsint` images, which do **not**
+contain EDITH's enrichers or the `nodeKey` patch; the overlay builds them from the vendored
+source and adds the engine to `flowsint_network`.
+
+```bash
+cd flowsint
+cp ../.env.example .env            # then fill AUTH_SECRET, MASTER_VAULT_KEY_V1, NEO4J_PASSWORD
+docker compose -f docker-compose.prod.yml -f docker-compose.edith.yml up -d --build
+docker compose exec api python -m app.edith_owner you@example.com   # the single login
+```
+
+Then open `http://<server-ip>:5173`, sign in, and launch `edith_username` on a node.
+
+What to expect:
+
+- **First build is slow and needs GitHub.** The API image runs `uv sync --frozen`, which
+  fetches `reconcrawl`, `recontrack` and `maigret` from git. Offline, the build fails with
+  a message that looks unrelated (see the constraints section above).
+- **The engine is not published to the host.** Nothing on the LAN can reach it; only the
+  compose network can. That is deliberate.
+- **`EDITH_ENGINE_TOKEN` stays empty by default.** The enricher client does not yet send a
+  bearer header, so setting the token without changing the client turns every run into a
+  401. Set it only together with that change.
+- **Runs are slow by design.** The engine's defaults here are the full 1,000-site sweep and
+  the 121 registration checks. Use depth 1 from the UI and expect a minute; results are
+  cached per source for an hour.
