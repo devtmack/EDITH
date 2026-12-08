@@ -5,6 +5,8 @@ from edith_engine.model import Basis, Entity, Kind, Predicate
 from edith_engine.net import PinnedTransport, SafeClient
 from edith_engine.sources.base import RateLimiter, SourceContext
 from edith_engine.sources.username_sweep import (
+    BitbucketSource,
+    CratesIoSource,
     DevToSource,
     DockerHubSource,
     GitLabSource,
@@ -198,3 +200,78 @@ async def test_dockerhub_links_the_account_even_with_no_profile_fields():
     )
     assert result.stats["found"] is True
     assert any(c.predicate is Predicate.HAS_ACCOUNT for c in result.claims)
+
+
+async def test_cratesio_user_links_back_to_the_github_profile():
+    payload = {"user": {"id": 1, "login": "example-dev", "name": None,
+                        "avatar": "https://avatars.githubusercontent.com/u/1?v=4",
+                        "url": "https://github.com/example-dev"}}
+    source = CratesIoSource()
+    result = await source.run(
+        Entity(kind=Kind.USERNAME, value="example-dev"),
+        ctx_for(source, client_for("crates.io", httpx.Response(200, json=payload))),
+    )
+    assert result.stats["found"] is True
+    account = next(e for e in result.entities if e.kind is Kind.ACCOUNT)
+    assert account.value == "crates.io:example-dev"
+    predicates = {c.predicate for c in result.claims if c.subject_id == account.id}
+    assert Predicate.HAS_URL in predicates and Predicate.HAS_AVATAR in predicates
+    assert Predicate.HAS_NAME not in predicates  # name was null
+
+
+async def test_cratesio_404_is_not_found():
+    source = CratesIoSource()
+    result = await source.run(
+        Entity(kind=Kind.USERNAME, value="nobody-98765"),
+        ctx_for(source, client_for("crates.io", httpx.Response(404, json={"errors": [{"detail": "Not Found"}]}))),
+    )
+    assert result.claims == []
+    assert result.stats["found"] is False
+    assert result.complete is True
+
+
+async def test_cratesio_403_is_couldnt_check_not_missing():
+    source = CratesIoSource()
+    result = await source.run(
+        Entity(kind=Kind.USERNAME, value="example-dev"),
+        ctx_for(source, client_for("crates.io", httpx.Response(403))),
+    )
+    assert result.complete is False
+    assert result.claims == []
+
+
+async def test_bitbucket_workspace_becomes_an_account_with_name_and_avatar():
+    payload = {"type": "workspace", "slug": "example-team", "name": "Example Team",
+               "links": {"avatar": {"href": "https://bitbucket.org/workspaces/example-team/avatar/"}}}
+    source = BitbucketSource()
+    result = await source.run(
+        Entity(kind=Kind.USERNAME, value="example-team"),
+        ctx_for(source, client_for("api.bitbucket.org", httpx.Response(200, json=payload))),
+    )
+    assert result.stats["found"] is True
+    account = next(e for e in result.entities if e.kind is Kind.ACCOUNT)
+    assert account.value == "bitbucket.org:example-team"
+    claims = [c for c in result.claims if c.subject_id == account.id]
+    assert {c.predicate for c in claims} >= {Predicate.HAS_NAME, Predicate.HAS_AVATAR}
+    assert all(c.basis is Basis.SELF for c in claims)
+
+
+async def test_bitbucket_404_is_not_found():
+    missing = {"type": "error", "error": {"message": "No workspace with identifier 'nobody-98765'."}}
+    source = BitbucketSource()
+    result = await source.run(
+        Entity(kind=Kind.USERNAME, value="nobody-98765"),
+        ctx_for(source, client_for("api.bitbucket.org", httpx.Response(404, json=missing))),
+    )
+    assert result.claims == []
+    assert result.stats["found"] is False
+
+
+async def test_bitbucket_error_body_on_200_is_not_an_account():
+    source = BitbucketSource()
+    result = await source.run(
+        Entity(kind=Kind.USERNAME, value="nobody-98765"),
+        ctx_for(source, client_for("api.bitbucket.org", httpx.Response(200, json={"type": "error"}))),
+    )
+    assert result.claims == []
+    assert result.stats["found"] is False

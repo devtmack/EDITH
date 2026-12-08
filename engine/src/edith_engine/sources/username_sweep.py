@@ -319,3 +319,65 @@ class DockerHubSource(UsernamePlatform):
             "name": payload.get("full_name") or "",
             "location": payload.get("location") or "",
         }
+
+
+class CratesIoSource(UsernamePlatform):
+    """[crates.io] Rust registry user. Logins are GitHub logins, so the profile links back."""
+
+    platform = "crates.io"
+    profile_template = "https://crates.io/users/{username}"
+    meta = SourceMeta(
+        name="cratesio_username",
+        label="crates.io profile",
+        accepts=frozenset({Kind.USERNAME}),
+        produces=frozenset({Kind.ACCOUNT, Kind.NAME, Kind.AVATAR, Kind.URL}),
+        basis=Basis.PLATFORM,
+        cost=Cost.FREE,
+        # crates.io's crawler policy: at most one request a second, with a real User-Agent.
+        rate=RateLimit(per_minute=60, concurrency=1),
+    )
+
+    def url_for(self, username: str) -> str:
+        return f"https://crates.io/api/v1/users/{username}"
+
+    def parse(self, payload: object) -> dict[str, str] | None:
+        if not isinstance(payload, dict):
+            return None
+        user = payload.get("user")
+        if not isinstance(user, dict) or not user.get("login"):
+            return None
+        return {
+            "name": user.get("name") or "",
+            "avatar": user.get("avatar") or "",
+            "url": user.get("url") or "",
+        }
+
+
+class BitbucketSource(UsernamePlatform):
+    """[Bitbucket] Workspace by slug. A personal workspace's slug is its owner's username."""
+
+    platform = "bitbucket.org"
+    profile_template = "https://bitbucket.org/{username}/"
+    meta = SourceMeta(
+        name="bitbucket_username",
+        label="Bitbucket workspace",
+        accepts=frozenset({Kind.USERNAME}),
+        produces=frozenset({Kind.ACCOUNT, Kind.NAME, Kind.AVATAR}),
+        basis=Basis.PLATFORM,
+        cost=Cost.FREE,
+        # Unauthenticated API reads are capped at 60 an hour.
+        rate=RateLimit(per_minute=1, concurrency=1),
+    )
+
+    def url_for(self, username: str) -> str:
+        return f"https://api.bitbucket.org/2.0/workspaces/{username}"
+
+    def parse(self, payload: object) -> dict[str, str] | None:
+        if not isinstance(payload, dict) or payload.get("type") != "workspace" or not payload.get("slug"):
+            return None
+        links = payload.get("links") or {}
+        avatar = links.get("avatar") if isinstance(links, dict) else None
+        return {
+            "name": payload.get("name") or "",
+            "avatar": (avatar.get("href") or "") if isinstance(avatar, dict) else "",
+        }

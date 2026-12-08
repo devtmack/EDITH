@@ -24,6 +24,8 @@ from .sources.gravatar import GravatarSource
 from .sources.pgp import OpenPgpKeysSource, ProtonKeysSource, UbuntuKeysSource
 from .sources.phonenumber import PhoneNumberSource
 from .sources.username_sweep import (
+    BitbucketSource,
+    CratesIoSource,
     DevToSource,
     DockerHubSource,
     GitLabSource,
@@ -52,6 +54,8 @@ def default_sources():
         DevToSource(),
         KeybaseSource(),
         DockerHubSource(),
+        CratesIoSource(),
+        BitbucketSource(),
         XposedOrNotSource(),
         OpenPgpKeysSource(),
         ProtonKeysSource(),
