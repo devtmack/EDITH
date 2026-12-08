@@ -304,8 +304,12 @@ def accepts(source: Source, kind: Kind) -> bool:
     return kind in source.meta.accepts
 
 
-def describe(sources: Iterable[Source]) -> list[dict[str, object]]:
-    return [
+def describe(sources: Iterable[Source], env: Mapping[str, str] | None = None) -> list[dict[str, object]]:
+    env = env or {}
+    out = []
+    for s in sources:
+        ok, reason = s.enabled(env)
+        out.append(
         {
             "name": s.meta.name,
             "label": s.meta.label,
@@ -314,6 +318,7 @@ def describe(sources: Iterable[Source]) -> list[dict[str, object]]:
             "cost": s.meta.cost.value,
             "basis": s.meta.basis.value,
             "requires": list(s.meta.requires),
-        }
-        for s in sources
-    ]
+            "on": ok,
+            "reason": reason,
+        })
+    return out

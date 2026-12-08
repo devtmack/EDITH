@@ -143,6 +143,10 @@ class RedditSource(UsernamePlatform):
         rate=RateLimit(per_minute=20, concurrency=1),
     )
 
+    def enabled(self, env) -> tuple[bool, str]:
+        # Verified 2026-12-08: every unauthenticated read returns 403, whatever the UA.
+        return False, "Reddit rejects unauthenticated reads (403); needs OAuth, not implemented"
+
     def url_for(self, username: str) -> str:
         return f"https://www.reddit.com/user/{username}/about.json"
 
@@ -201,10 +205,14 @@ class NpmSource(UsernamePlatform):
     )
 
     def url_for(self, username: str) -> str:
-        return f"https://registry.npmjs.org/-/user/org.couchdb.user:{username}"
+        # The org.couchdb.user endpoint requires auth now; maintainer search does not.
+        return f"https://registry.npmjs.org/-/v1/search?text=maintainer:{username}&size=1"
 
     def parse(self, payload: object) -> dict[str, str] | None:
-        if not isinstance(payload, dict) or not payload.get("name"):
+        if not isinstance(payload, dict):
+            return None
+        objects = payload.get("objects")
+        if not isinstance(objects, list) or not objects:
             return None
         return {}
 

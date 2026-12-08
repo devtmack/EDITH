@@ -102,14 +102,32 @@ async def test_hackernews_null_payload_means_missing():
     assert "<p>" not in bio.value
 
 
-async def test_npm_found_without_fields_still_links_the_account():
+async def test_npm_uses_maintainer_search_and_links_the_account():
     source = NpmSource()
     result = await source.run(
         Entity(kind=Kind.USERNAME, value="sindresorhus"),
-        ctx_for(source, client_for("registry.npmjs.org", httpx.Response(200, json={"name": "sindresorhus"}))),
+        ctx_for(source, client_for(
+            "registry.npmjs.org",
+            httpx.Response(200, json={"objects": [{"package": {"name": "ansi-styles"}}], "total": 1}),
+        )),
     )
     assert result.stats["found"] is True
     assert any(c.predicate is Predicate.HAS_ACCOUNT for c in result.claims)
+
+
+async def test_npm_with_no_packages_is_not_found():
+    source = NpmSource()
+    result = await source.run(
+        Entity(kind=Kind.USERNAME, value="nobody-98765"),
+        ctx_for(source, client_for("registry.npmjs.org", httpx.Response(200, json={"objects": [], "total": 0}))),
+    )
+    assert result.claims == []
+    assert result.stats["found"] is False
+
+
+def test_reddit_is_disabled_with_a_reason_rather_than_failing_every_run():
+    ok, reason = RedditSource().enabled({})
+    assert ok is False and "403" in reason
 
 
 async def test_blocked_platform_is_reported_not_hidden():

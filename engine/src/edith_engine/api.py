@@ -113,7 +113,7 @@ def create_app(store: Store, sources: list[Source], *, http=None, region: str = 
 
     @app.get("/api/sources")
     def list_sources() -> dict[str, object]:
-        return {"sources": describe(sources)}
+        return {"sources": describe(sources, dict(os.environ))}
 
     @app.post("/api/runs")
     async def start_run(body: RunRequest) -> dict[str, object]:
