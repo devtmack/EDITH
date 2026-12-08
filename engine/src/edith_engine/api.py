@@ -208,6 +208,14 @@ def create_app(store: Store, sources: list[Source], *, http=None, region: str = 
             "card": build_profile(store, person.id).as_dict()["card"],
         }
 
+    @app.delete("/api/entities/{entity_id}")
+    def delete_entity(entity_id: str) -> dict[str, object]:
+        """Forget a node and its claims. Irreversible, and deliberately explicit."""
+        if not store.get_entity(entity_id):
+            raise HTTPException(404, "no such entity")
+        removed = store.delete_entity(entity_id)
+        return {"deleted": entity_id, **removed}
+
     @app.get("/api/entities/{entity_id}")
     def entity_view(entity_id: str) -> dict[str, object]:
         entity = store.get_entity(entity_id)

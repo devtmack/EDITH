@@ -167,6 +167,21 @@ class SqliteStore(Store):
             }
         )
 
+    def delete_entity(self, entity_id: str) -> dict[str, int]:
+        """Remove a node and every claim that touches it. Returns what was removed.
+
+        Claims are deleted in both directions: a claim *about* the entity and a claim
+        *by* it. Leaving either would resurrect the node on the next profile build.
+        """
+        with self._lock:
+            claims = self._db.execute(
+                "DELETE FROM claims WHERE subject_id = ? OR object_id = ?",
+                (entity_id, entity_id),
+            ).rowcount
+            entity = self._db.execute("DELETE FROM entities WHERE id = ?", (entity_id,)).rowcount
+            self._db.commit()
+        return {"entities": entity, "claims": claims}
+
     # --- claims -----------------------------------------------------------
     def put_claim(self, claim: Claim) -> Claim:
         """Insert, or fold a repeat observation into the existing claim.

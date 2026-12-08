@@ -47,6 +47,8 @@ a fact.
   (or `--fresh`) bypasses it.
 - **Merge** — `POST /api/merge` collapses identifiers into one person, as a
   `human_confirmed` link that can be seen and later reversed.
+- **Forgetting** — `DELETE /api/entities/{id}` removes a node and every claim touching it,
+  in both directions. A people-tool has to be able to forget someone.
 - **Profiles** — the graph resolves to a card (name, picture, place, employer, school),
   each field carrying its score and sources, or empty with a reason. Weak links cannot
   pull a stranger's facts in; a human `no` is kept but never used.

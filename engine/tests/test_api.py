@@ -171,3 +171,15 @@ def test_run_history_is_listed(client):
     runs = client.get("/api/runs").json()["runs"]
     assert any(r["run_id"] == first["run_id"] for r in runs)
     assert all({"run_id", "status", "seed_id"} <= set(r) for r in runs)
+
+
+def test_an_entity_can_be_forgotten(client):
+    client.post("/api/runs", json={"query": "a@b.co"})
+    graph = client.get("/api/graph").json()
+    account = next(e for e in graph["entities"] if e["kind"] == "username")
+
+    body = client.delete(f"/api/entities/{account['id']}").json()
+    assert body["deleted"] == account["id"]
+    assert body["claims"] >= 1
+    assert client.get(f"/api/entities/{account['id']}").status_code == 404
+    assert client.delete(f"/api/entities/{account['id']}").status_code == 404

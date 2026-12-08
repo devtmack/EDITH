@@ -80,3 +80,22 @@ def test_run_audit_log(store):
     run = store.get_run("r1")
     assert run["status"] == "complete"
     assert run["report"] == {"ok": True}
+
+
+def test_deleting_an_entity_removes_its_claims_in_both_directions(store):
+    seed = store.put_entity(Entity(kind=Kind.EMAIL, value="a@b.co"))
+    account = store.put_entity(Entity(kind=Kind.ACCOUNT, value="github.com:devtmack"))
+    name = Entity(kind=Kind.NAME, value="Tyler Mack")
+    store.put_entity(name)
+    store.put_claim(Claim(subject_id=seed.id, predicate=Predicate.HAS_ACCOUNT,
+                          object_id=account.id, basis=Basis.PLATFORM, source=SourceRef(id="github")))
+    store.put_claim(Claim(subject_id=account.id, predicate=Predicate.HAS_NAME,
+                          object_id=name.id, basis=Basis.SELF, source=SourceRef(id="github")))
+
+    removed = store.delete_entity(account.id)
+
+    assert removed == {"entities": 1, "claims": 2}
+    assert store.get_entity(account.id) is None
+    assert store.claims_for(seed.id) == []
+    assert store.get_entity(seed.id) is not None, "the seed survives"
+    assert store.get_entity(name.id) is not None
