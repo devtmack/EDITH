@@ -25,7 +25,7 @@ a fact.
 - **Safety** — every outbound request resolves DNS itself, refuses any non-public
   answer, and connects to the pinned IP, so a rebinding name cannot reach metadata or
   the LAN.
-- **Sources** — Gravatar, libphonenumber, GitHub (commit-email + profile), GitLab, Hacker
+- **Sources** — Gravatar, libphonenumber, GitHub (commit-email, profile, exact-name search), GitLab, Hacker
   News, npm, dev.to, Keybase and Docker Hub. All JSON-API platforms, no scraping; each was
   probed live for a clean exists/doesn't-exist answer before being added. Reddit is wired but **disabled**: it
   returns 403 to every unauthenticated read (verified), and pretending otherwise just

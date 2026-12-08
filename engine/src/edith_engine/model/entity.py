@@ -100,6 +100,23 @@ def _url(raw: str) -> str:
     parts = urlsplit(v)
     if parts.scheme.lower() not in ("http", "https") or not parts.netloc:
         raise InvalidEntity(f"not an http(s) URL: {raw!r}")
+    host = parts.hostname or ""
+    if not host:
+        raise InvalidEntity(f"not a valid URL (no host): {raw!r}")
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        # A hostname, checked in its punycode form so IDN domains still pass. This
+        # rejects values that are not hosts at all, such as a phone number typed
+        # into a "website" field.
+        try:
+            ascii_host = host.encode("idna").decode("ascii").casefold()
+        except UnicodeError:
+            raise InvalidEntity(f"not a valid URL host: {raw!r}") from None
+        label = r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?"
+        if not re.fullmatch(rf"{label}(\.{label})+", ascii_host):
+            raise InvalidEntity(f"not a valid URL host: {raw!r}") from None
+
     netloc = parts.netloc.casefold()
     if netloc.startswith("www."):
         netloc = netloc[4:]

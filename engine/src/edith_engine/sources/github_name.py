@@ -23,7 +23,8 @@ from ..model import Basis, Entity, InvalidEntity, Kind, Match, Predicate, canoni
 from ..sources.base import Cost, RateLimit, Source, SourceContext, SourceMeta, SourceResult
 from .github import API, headers, profile_claims
 
-MAX_CANDIDATES = 10  # search hits whose profiles are fetched (each is a request)
+MAX_CANDIDATES = 6  # search hits whose profiles are fetched; each is a paced request
+# A GITHUB_TOKEN raises the search limit from 10/min and makes this much faster.
 
 
 def same_name(profile_name: str, subject: Entity) -> bool:

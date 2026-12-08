@@ -69,3 +69,17 @@ def test_entity_keeps_the_raw_display_value():
 def test_entity_attrs_are_carried():
     e = Entity(kind=Kind.ACCOUNT, value="github.com:devtmack", attrs={"verified": True})
     assert e.attrs["verified"] is True
+
+
+def test_a_url_whose_host_is_not_a_host_is_rejected():
+    for bad in (
+        "https://+1 (847) 829-2963/",
+        "https://not a host/",
+        "https://-leading-hyphen.com/",
+        "https://exa_mple.com/",
+    ):
+        with pytest.raises(InvalidEntity):
+            canonicalize(Kind.URL, bad)
+    assert canonicalize(Kind.URL, "https://sub.example.co.uk/a") == "https://sub.example.co.uk/a"
+    # IDN hosts are legitimate and must survive in their unicode form
+    assert "münchen.de" in canonicalize(Kind.URL, "https://münchen.de/")
