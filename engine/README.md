@@ -33,6 +33,10 @@ a fact.
   produces "couldn't check" noise.
 - **Concurrency** — the sources that accept one entity run in parallel and are persisted in
   a fixed order, so a username search costs the slowest platform rather than the sum.
+- **Registration checks** — with `EDITH_HOLEHE=1` (or `--deep`), an email is checked
+  against ~121 sites' own signup flows: the site answering "already registered" is a
+  platform-observed, exact claim. Opt-in because every check is an uninvited request and
+  sites block: run it from the server, not a residential address you care about.
 - **Retries** — transient statuses (429/5xx) retry centrally with backoff and honour
   `Retry-After`, charged against the request budget; a source never has to remember.
 - **Suggestions** — a name seed yields plausible handles (`johndoe`, `john.doe`, `jdoe`) and
