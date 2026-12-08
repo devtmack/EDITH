@@ -352,3 +352,31 @@ async def test_a_name_seed_still_expands():
     await runner(store, [NameSearch2()]).run(Entity(kind=Kind.NAME, value="John Doe"))
     assert calls["n"] == 1
     store.close()
+
+
+async def test_a_handle_link_alone_does_not_expand():
+    calls = {"n": 0}
+
+    class UserToAccount(Source):
+        meta = SourceMeta(name="user_to_account", label="x", accepts=frozenset({Kind.USERNAME}),
+                          produces=frozenset({Kind.ACCOUNT}), cache_ttl=0)
+
+        async def run(self, subject, ctx):
+            account = ctx.entity(Kind.ACCOUNT, "github.com:foo")
+            ctx.claim(subject, Predicate.HAS_ACCOUNT, account, match=Match.HANDLE)
+            return ctx.result()
+
+    class AccountSource(Source):
+        meta = SourceMeta(name="account_source", label="x", accepts=frozenset({Kind.ACCOUNT}),
+                          produces=frozenset({Kind.NAME}), cache_ttl=0)
+
+        async def run(self, subject, ctx):
+            calls["n"] += 1
+            return ctx.result()
+
+    store = SqliteStore(":memory:")
+    await runner(store, [UserToAccount(), AccountSource()], max_depth=3).run(
+        Entity(kind=Kind.USERNAME, value="foo")
+    )
+    assert calls["n"] == 0, "a shared handle must not expand on its own"
+    store.close()

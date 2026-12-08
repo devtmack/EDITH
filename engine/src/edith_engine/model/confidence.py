@@ -97,21 +97,30 @@ def assess(claims: Sequence[Claim]) -> Assessment:
         return Assessment(0.0, 0, None, False, True)
 
     # One contribution per source: repeating yourself is not corroboration.
-    per_source: dict[str, float] = {}
+    # A zero contribution is not evidence: it must not raise the ceiling, change the
+    # basis, or count towards corroboration (C5 finding 5).
+    per_source: dict[str, tuple[float, Basis]] = {}
     for c in live:
         weight = WEIGHTS[c.basis] * c.source.reliability
         if c.predicate in IDENTITY_PREDICATES:
             weight *= MATCH_WEIGHTS[c.match]
         if c.status is Status.MAYBE:
             weight *= MAYBE_FACTOR
-        per_source[c.source.id] = max(per_source.get(c.source.id, 0.0), weight)
+        if weight <= 0:
+            continue
+        previous = per_source.get(c.source.id)
+        if previous is None or weight > previous[0]:
+            per_source[c.source.id] = (weight, c.basis)
+
+    if not per_source:
+        return Assessment(0.0, 0, None, False, True)
 
     belief = 1.0
-    for weight in per_source.values():
+    for weight, _basis in per_source.values():
         belief *= 1.0 - weight
     belief = 1.0 - belief
 
-    basis = max((c.basis for c in live), key=lambda b: CAPS[b])
+    basis = max((b for _w, b in per_source.values()), key=lambda b: CAPS[b])
     cap = CAPS[basis]
     if len(per_source) >= 2:
         cap = min(CORROBORATED_CEILING, cap + CORROBORATION_BONUS)

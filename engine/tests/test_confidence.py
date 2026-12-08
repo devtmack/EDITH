@@ -92,3 +92,15 @@ def test_match_strength_does_not_weaken_ordinary_facts():
         basis=Basis.SELF, match=Match.NAME, source=SourceRef(id="site"),
     )
     assert assess([bio]).score == pytest.approx(0.72)
+
+
+def test_zero_weight_evidence_changes_nothing():
+    """C5 #5: a source with reliability 0 must not raise the cap or count as a source."""
+    base = [make(name, Basis.INFERRED) for name in ("a", "b", "c")]
+    with_zero = base + [make("z", Basis.PLATFORM, reliability=0.0)]
+
+    before, after = assess(base), assess(with_zero)
+    assert before.score == pytest.approx(0.7)
+    assert after.score == pytest.approx(0.7), "the ceiling must not move"
+    assert after.basis is before.basis is Basis.INFERRED
+    assert after.independent_sources == before.independent_sources == 3

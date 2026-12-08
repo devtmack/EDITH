@@ -158,7 +158,7 @@ def component_of(store: Store, anchor_id: str, *, min_link: float = 0.6) -> list
                 continue
             # A shared handle is not evidence of one person (C1). It is a candidate:
             # shown, expandable only once a human says these really are the same.
-            if claim.match is Match.HANDLE and claim.status is not Status.YES:
+            if claim.match in (Match.HANDLE, Match.NAME) and claim.status is not Status.YES:
                 continue
             score = store.assess(claim.subject_id, claim.predicate.value, claim.target).score
             if claim.status is not Status.YES and score < min_link:

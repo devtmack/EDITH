@@ -26,7 +26,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 
-from .model import Claim, Entity, Kind, Status
+from .model import Claim, Entity, Kind, Match, Status
 from .net import SafeClient
 from .sources.base import Budget, BudgetExceeded, RateLimiter, Source, SourceContext, SourceResult
 from .store.base import Store
@@ -155,7 +155,11 @@ class Runner:
                 if depth > self.config.max_depth and not anchor:
                     continue
                 if depth > 0 and not anchor:
-                    score = self._introduction_score(entity_id)
+                    score, how = self._introduction(entity_id)
+                    # A shared handle or a shared name is a candidate, not an identity
+                    # (C5 findings 1 and 4): same rule the profile builder applies.
+                    if how in (Match.HANDLE, Match.NAME):
+                        continue
                     if score < self.config.min_expand_score:
                         continue
 
@@ -272,12 +276,14 @@ class Runner:
     def _claim_score(self, claim: Claim) -> float:
         return self.store.assess(claim.subject_id, claim.predicate.value, claim.target).score
 
-    def _introduction_score(self, entity_id: str) -> float:
-        """How strongly anything in the graph connects this entity to its subject."""
-        best = 0.0
+    def _introduction(self, entity_id: str) -> tuple[float, Match]:
+        """The strongest incoming link: its score and how it was made."""
+        best_score, best_match = 0.0, Match.EXACT
         for claim in self.store.claims_about(entity_id):
-            best = max(best, self.store.assess(claim.subject_id, claim.predicate.value, claim.target).score)
-        return best
+            score = self.store.assess(claim.subject_id, claim.predicate.value, claim.target).score
+            if score > best_score:
+                best_score, best_match = score, claim.match
+        return best_score, best_match
 
     def _finish(self, report: RunReport, started: float, budget: Budget) -> RunReport:
         report.elapsed = round(self._clock() - started, 3)
