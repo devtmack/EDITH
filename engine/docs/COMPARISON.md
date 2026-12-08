@@ -5,7 +5,7 @@ they win, it says so. Numbers for EDITH are test-backed; theirs are their publis
 
 | Capability | IntelBase | EDITH | Notes |
 |---|---|---|---|
-| Username sites checked | 620 | **1,016** (Maigret ranked top 1,000; 11,071 in the catalog) | `EDITH_MAIGRET_TOP` overrides. Deep run takes minutes. |
+| Username sites checked | 620 | **2,012** (Maigret ranked top 2,000; 11,071 in the catalog) | `EDITH_MAIGRET_TOP` overrides. A deep run takes minutes and is cached. |
 | Email registration checks | 240 | 121 (holehe) + 2 verified rows | Framework in `sources/email_checks.py`; coverage is now labour, not code. |
 | Email → accounts | 240 live modules + profile data | 121 live + Gravatar/GitHub/PGP/breaches | They return more profile fields per site. |
 | Username → email | **wins on certainty** — infostealer logs, combo lists, people-search | published (GitHub profile/commit, Maigret profile fields, personal-site `mailto:`) + **guessed-and-verified** mailboxes (`sources/email_guess.py`) | A guessed mailbox that exists is a lead (0.28), not a fact: Gravatar proves the mailbox exists, not that the handle's owner controls it. |
@@ -74,3 +74,27 @@ things follow:
 - Effective coverage depends on egress. A residential proxy or a VPN exit would raise the
   usable rate; the engine has no proxy support yet (`Settings.proxy` exists but
   `SafeClient` ignores it).
+
+
+## OSINTsearch (osintsearch.org), inspected 2026-12-08
+
+Their own pages: a fan-out checker over **1,098 endpoints** — 63 social, 30 creator, 32
+developer, 14 gaming, 34 commerce, **925 "long tail"** — streamed as responses arrive, with
+optional deep search that feeds discovered handles back in to a chosen depth.
+
+The 925-endpoint long tail is a Sherlock/WhatsMyName-style site list: hardcoded URLs
+checked by status code or marker strings. That is the same mechanism as Maigret's catalog,
+which is 11,071 entries and 2,012 ranked.
+
+| | OSINTsearch | EDITH |
+|---|---|---|
+| Endpoints | 1,098 | **2,012** ranked (11,071 catalog) |
+| Scoring | none stated; cards + manual comparison | per-claim basis, match strength, numeric score |
+| Streaming | yes (SSE while checks land) | **no** — background run + poll |
+| Deep search | handle feedback to a depth | budgeted BFS with cycle detection and human anchors |
+| Breach data | third-party providers | metadata only (HIBP/XON) |
+| Honesty | "a research lead, not proof of identity" | same, enforced in the score |
+
+They are the closest competitor on social coverage, and they say the same thing we do about
+leads. Where they are ahead is streaming and polish. Where we are ahead is that a bare 2xx
+is scored 0.08 rather than presented as a finding.

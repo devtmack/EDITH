@@ -26,7 +26,7 @@ from ..model import Basis, Entity, Kind, Match, Predicate
 from ..sources.base import Cost, RateLimit, Source, SourceContext, SourceMeta, SourceResult
 from .maigret_scoring import Evidence, classify, judge
 
-DEFAULT_TOP = 1000  # the whole ranked catalog; a deep run is minutes, by design
+DEFAULT_TOP = 2000  # 2,012 ranked sites; a deep run is minutes, by design
 
 
 def _top(env: dict | None = None) -> int:
