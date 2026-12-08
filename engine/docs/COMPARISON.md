@@ -11,7 +11,7 @@ they win, it says so. Numbers for EDITH are test-backed; theirs are their publis
 | Username → email | **wins** — via infostealer logs, combo lists, people-search | published-only: GitHub profile/commit, Maigret profile fields, personal-site `mailto:` | Their edge here is stolen-credential corpora. Not implemented by design. |
 | Breach records | 40B+ records incl. contents | metadata only: which breach, date, data classes | HIBP/XON. No contents, ever. |
 | Infostealer logs | yes | **never** | Hard constraint. |
-| Licensed people-search | yes (`people_search`) | not yet — key-gated connector planned | PDL / Whitepages Pro. |
+| Licensed people-search | yes (`people_search`) | **connector built** (`sources/people_search.py`), off without `PDL_API_KEY` | PDL implemented against its documented v5 response; not yet run with a live key. |
 | Confidence model | opaque 0–100 authenticity/exposure | per-claim basis + match + numeric score, all traceable | A `no` persists and suppresses; a `yes` is absolute. |
 | Output shape | flat lookup report | graph + recursive pivots + person profiles | Human marks are first-class, not a UI toggle. |
 | Self-hosted | no | yes | Your data stays on your box. |
@@ -31,3 +31,23 @@ they win, it says so. Numbers for EDITH are test-backed; theirs are their publis
 Not "more records". Better = every claim defensible, the graph showing how identities
 connect, and the human able to overrule the machine and have that stick. That is the axis
 this engine is built on, and it is the one a flat lookup report cannot match.
+
+
+## Licensed people-search: what it costs and what it can actually do
+
+Checked 2026-12-08:
+
+| Provider | Free | Paid | Charged on |
+|---|---|---|---|
+| People Data Labs | 100 records/month | Pro from $98/mo (~350 credits); ~$0.20–0.28 per profile | successful match only |
+| Whitepages Pro | 50 queries, 14 days | $0.15–0.35 per query by plan/volume | per query |
+
+**The limitation that matters:** neither is a handle lookup. PDL keys on name, email, phone,
+company, school, location or a LinkedIn URL; Whitepages keys on name, phone and address. So
+the chain from a username is `account -> published name -> broker`, and a name match is
+`Match.NAME` — 0.6 × 0.3 ≈ 0.18, a lead, not a fact.
+
+That means a broker gets you a plausible email for *a* John Doe near a city. It does not
+give you the email of `@johndoe` unless the profile already narrowed the name and place.
+The honest comparison is that IntelBase's advantage on username→email is the stolen
+corpus, not the broker.

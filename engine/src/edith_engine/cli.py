@@ -24,6 +24,7 @@ from .sources.leads import EmailLeadsSource, NameLeadsSource
 from .sources.maigret import MaigretSource
 from .sources.gravatar import GravatarSource
 from .sources.pgp import OpenPgpKeysSource, ProtonKeysSource, UbuntuKeysSource
+from .sources.people_search import PeopleSearchSource
 from .sources.phonenumber import PhoneNumberSource
 from .sources.twilio import TwilioLookupSource
 from .sources.username_sweep import (
@@ -47,6 +48,7 @@ def default_sources():
     return [
         GravatarSource(),
         PhoneNumberSource(),
+        PeopleSearchSource(),
         TwilioLookupSource(),  # paid: off until its keys are set
         GitHubEmailSource(),
         GitHubUsernameSource(),
