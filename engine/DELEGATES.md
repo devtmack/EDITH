@@ -32,7 +32,6 @@ Keep the shape of each line exactly: `- D<n> — <title> — <state> — <who> �
 
 ## CLAIMED
 
-- D4 — Maigret adapter — CLAIMED — lead — 2026-12-08T20:20Z — engine/v2
 - F1–F4 review fixes (PR #18) — CLAIMED — Claude — 2026-12-08T19:50Z — claude/project-thread-w5gsow
 
 ## DONE — awaiting lead review
