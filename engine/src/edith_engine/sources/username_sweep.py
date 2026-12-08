@@ -222,3 +222,100 @@ _TAG = re.compile(r"<[^>]+>")
 
 def _strip_tags(text: str) -> str:
     return _TAG.sub(" ", text).replace("&quot;", '"').replace("&#x27;", "'").replace("&amp;", "&").strip()
+
+
+class DevToSource(UsernamePlatform):
+    """[dev.to] Public user profile."""
+
+    platform = "dev.to"
+    profile_template = "https://dev.to/{username}"
+    meta = SourceMeta(
+        name="devto_username",
+        label="dev.to profile",
+        accepts=frozenset({Kind.USERNAME}),
+        produces=frozenset({Kind.ACCOUNT, Kind.NAME, Kind.AVATAR, Kind.URL, Kind.LOCATION}),
+        basis=Basis.PLATFORM,
+        cost=Cost.FREE,
+        rate=RateLimit(per_minute=30, concurrency=2),
+    )
+
+    def url_for(self, username: str) -> str:
+        return f"https://dev.to/api/users/by_username?url={username}"
+
+    def parse(self, payload: object) -> dict[str, str] | None:
+        if not isinstance(payload, dict) or not payload.get("username"):
+            return None
+        return {
+            "name": payload.get("name") or "",
+            "bio": payload.get("summary") or "",
+            "avatar": payload.get("profile_image") or "",
+            "url": payload.get("website_url") or "",
+            "location": payload.get("location") or "",
+        }
+
+
+class KeybaseSource(UsernamePlatform):
+    """[Keybase] Public profile, including a self-declared name and location."""
+
+    platform = "keybase.io"
+    profile_template = "https://keybase.io/{username}"
+    meta = SourceMeta(
+        name="keybase_username",
+        label="Keybase profile",
+        accepts=frozenset({Kind.USERNAME}),
+        produces=frozenset({Kind.ACCOUNT, Kind.NAME, Kind.AVATAR, Kind.LOCATION}),
+        basis=Basis.PLATFORM,
+        cost=Cost.FREE,
+        rate=RateLimit(per_minute=30, concurrency=2),
+    )
+
+    def url_for(self, username: str) -> str:
+        return f"https://keybase.io/_/api/1.0/user/lookup.json?username={username}"
+
+    def parse(self, payload: object) -> dict[str, str] | None:
+        # Keybase answers 200 even for a name that does not exist; the status code decides.
+        if not isinstance(payload, dict):
+            return None
+        status = payload.get("status") or {}
+        if not isinstance(status, dict) or status.get("code") != 0:
+            return None
+        them = payload.get("them")
+        if isinstance(them, list):
+            them = them[0] if them else None
+        if not isinstance(them, dict):
+            return None
+        profile = them.get("profile") or {}
+        pictures = (them.get("pictures") or {}).get("primary") or {}
+        return {
+            "name": (profile.get("full_name") or "") if isinstance(profile, dict) else "",
+            "bio": (profile.get("bio") or "") if isinstance(profile, dict) else "",
+            "location": (profile.get("location") or "") if isinstance(profile, dict) else "",
+            "avatar": pictures.get("url") or "" if isinstance(pictures, dict) else "",
+        }
+
+
+class DockerHubSource(UsernamePlatform):
+    """[Docker Hub] Public user account (mostly existence; the profile fields are sparse)."""
+
+    platform = "hub.docker.com"
+    profile_template = "https://hub.docker.com/u/{username}"
+    meta = SourceMeta(
+        name="dockerhub_username",
+        label="Docker Hub profile",
+        accepts=frozenset({Kind.USERNAME}),
+        produces=frozenset({Kind.ACCOUNT, Kind.NAME, Kind.LOCATION}),
+        basis=Basis.PLATFORM,
+        cost=Cost.FREE,
+        rate=RateLimit(per_minute=30, concurrency=2),
+    )
+
+    def url_for(self, username: str) -> str:
+        return f"https://hub.docker.com/v2/users/{username}/"
+
+    def parse(self, payload: object) -> dict[str, str] | None:
+        if not isinstance(payload, dict) or not payload.get("username"):
+            return None
+        return {
+            "name": payload.get("full_name") or "",
+            "location": payload.get("location") or "",
+        }

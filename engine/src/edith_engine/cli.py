@@ -19,7 +19,15 @@ from .runner import RunConfig, Runner
 from .sources.github import GitHubEmailSource, GitHubUsernameSource
 from .sources.gravatar import GravatarSource
 from .sources.phonenumber import PhoneNumberSource
-from .sources.username_sweep import GitLabSource, HackerNewsSource, NpmSource, RedditSource
+from .sources.username_sweep import (
+    DevToSource,
+    DockerHubSource,
+    GitLabSource,
+    HackerNewsSource,
+    KeybaseSource,
+    NpmSource,
+    RedditSource,
+)
 from .sources.website import WebsiteSource
 from .sources.xposedornot import XposedOrNotSource
 from .store.sqlite import SqliteStore
@@ -36,6 +44,9 @@ def default_sources():
         RedditSource(),
         HackerNewsSource(),
         NpmSource(),
+        DevToSource(),
+        KeybaseSource(),
+        DockerHubSource(),
         XposedOrNotSource(),
         WebsiteSource(),
     ]

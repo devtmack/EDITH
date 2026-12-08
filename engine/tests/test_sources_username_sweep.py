@@ -5,8 +5,11 @@ from edith_engine.model import Basis, Entity, Kind, Predicate
 from edith_engine.net import PinnedTransport, SafeClient
 from edith_engine.sources.base import RateLimiter, SourceContext
 from edith_engine.sources.username_sweep import (
+    DevToSource,
+    DockerHubSource,
     GitLabSource,
     HackerNewsSource,
+    KeybaseSource,
     NpmSource,
     RedditSource,
 )
@@ -139,3 +142,59 @@ async def test_blocked_platform_is_reported_not_hidden():
     assert result.complete is False
     assert result.stats["status"] == 429
     assert result.claims == []
+
+
+async def test_devto_profile_becomes_claims():
+    payload = {"username": "sindresorhus", "name": "Sindre Sorhus",
+               "profile_image": "https://media2.dev.to/x.jpg",
+               "website_url": "https://sindresorhus.com", "location": "", "summary": ""}
+    source = DevToSource()
+    result = await source.run(
+        Entity(kind=Kind.USERNAME, value="sindresorhus"),
+        ctx_for(source, client_for("dev.to", httpx.Response(200, json=payload))),
+    )
+    assert result.stats["found"] is True
+    account = next(e for e in result.entities if e.kind is Kind.ACCOUNT)
+    predicates = {c.predicate for c in result.claims if c.subject_id == account.id}
+    assert Predicate.HAS_NAME in predicates and Predicate.HAS_AVATAR in predicates
+
+
+async def test_keybase_200_with_an_error_code_is_not_found():
+    invalid = {"status": {"code": 100, "desc": "invalid name"}, "them": None}
+    source = KeybaseSource()
+    result = await source.run(
+        Entity(kind=Kind.USERNAME, value="nobody"),
+        ctx_for(source, client_for("keybase.io", httpx.Response(200, json=invalid))),
+    )
+    assert result.claims == []
+    assert result.stats["found"] is False
+
+
+async def test_keybase_profile_carries_a_self_declared_name_and_place():
+    payload = {
+        "status": {"code": 0, "name": "OK"},
+        "them": {
+            "basics": {"username": "sindresorhus"},
+            "profile": {"full_name": "Sindre Sorhus", "location": "Thailand", "bio": "Open-Sourcerer"},
+            "pictures": {"primary": {"url": "https://s3.amazonaws.com/x.jpg"}},
+        },
+    }
+    source = KeybaseSource()
+    result = await source.run(
+        Entity(kind=Kind.USERNAME, value="sindresorhus"),
+        ctx_for(source, client_for("keybase.io", httpx.Response(200, json=payload))),
+    )
+    account = next(e for e in result.entities if e.kind is Kind.ACCOUNT)
+    claims = [c for c in result.claims if c.subject_id == account.id]
+    assert {c.predicate for c in claims} >= {Predicate.HAS_NAME, Predicate.LOCATED_IN, Predicate.HAS_BIO}
+    assert any(c.basis is Basis.SELF for c in claims)
+
+
+async def test_dockerhub_links_the_account_even_with_no_profile_fields():
+    source = DockerHubSource()
+    result = await source.run(
+        Entity(kind=Kind.USERNAME, value="sindresorhus"),
+        ctx_for(source, client_for("hub.docker.com", httpx.Response(200, json={"username": "sindresorhus", "full_name": ""}))),
+    )
+    assert result.stats["found"] is True
+    assert any(c.predicate is Predicate.HAS_ACCOUNT for c in result.claims)
