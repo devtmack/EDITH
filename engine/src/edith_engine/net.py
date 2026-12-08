@@ -93,6 +93,9 @@ class PinnedTransport(httpx.AsyncBaseTransport):
         return addrs[0]
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        # A redirected or streamed request has no `.content` until it is read, and the
+        # pinned copy below needs the bytes.
+        await request.aread()
         url = request.url
         if url.scheme not in ("http", "https"):
             raise BlockedAddress(f"scheme {url.scheme!r} is not allowed")

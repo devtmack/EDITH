@@ -307,3 +307,48 @@ async def test_independent_sources_run_concurrently():
     elapsed = time.monotonic() - started
     assert elapsed < 0.45, f"three 0.2s sources took {elapsed:.2f}s; they did not overlap"
     store.close()
+
+
+async def test_a_name_found_on_a_profile_is_not_expanded():
+    calls = {"name_search": 0}
+
+    class NameFromEmail(Source):
+        meta = SourceMeta(name="name_from_email", label="x", accepts=frozenset({Kind.EMAIL}),
+                          produces=frozenset({Kind.NAME}), cache_ttl=0)
+
+        async def run(self, subject, ctx):
+            name = ctx.entity(Kind.NAME, "John Doe")
+            ctx.claim(subject, Predicate.HAS_NAME, name)
+            return ctx.result()
+
+    class NameSearch(Source):
+        meta = SourceMeta(name="name_search", label="x", accepts=frozenset({Kind.NAME}),
+                          produces=frozenset({Kind.ACCOUNT}), cache_ttl=0)
+
+        async def run(self, subject, ctx):
+            calls["name_search"] += 1
+            return ctx.result()
+
+    store = SqliteStore(":memory:")
+    await runner(store, [NameFromEmail(), NameSearch()], max_depth=3).run(
+        Entity(kind=Kind.EMAIL, value="a@b.co")
+    )
+    assert calls["name_search"] == 0, "a name seen on a profile must not trigger a name search"
+    store.close()
+
+
+async def test_a_name_seed_still_expands():
+    calls = {"n": 0}
+
+    class NameSearch2(Source):
+        meta = SourceMeta(name="name_search2", label="x", accepts=frozenset({Kind.NAME}),
+                          produces=frozenset({Kind.ACCOUNT}), cache_ttl=0)
+
+        async def run(self, subject, ctx):
+            calls["n"] += 1
+            return ctx.result()
+
+    store = SqliteStore(":memory:")
+    await runner(store, [NameSearch2()]).run(Entity(kind=Kind.NAME, value="John Doe"))
+    assert calls["n"] == 1
+    store.close()

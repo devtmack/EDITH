@@ -82,6 +82,12 @@ def render(store, report) -> str:
         item = card[field]
         lines.append(f"  {field:<9} {item.value}  ({item.score:.2f}, {item.label})" if item else f"  {field:<9} -")
 
+    if report.timings:
+        slow = sorted(report.timings.items(), key=lambda kv: -kv[1])[:3]
+        lines.append("\n-- slowest sources --")
+        for name, seconds in slow:
+            lines.append(f"  {name:<20} {seconds:.2f}s")
+
     if report.suggestions:
         lines.append("\n-- suggested next searches (not evidence) --")
         for s in report.suggestions[:12]:
@@ -105,6 +111,8 @@ def render(store, report) -> str:
 
 
 async def main_async(args: argparse.Namespace) -> int:
+    if args.deep:
+        os.environ["EDITH_MAIGRET"] = "1"
     seed = detect(args.query)
     store = SqliteStore(args.db)
     if args.yes:
@@ -135,6 +143,7 @@ def main() -> int:
     parser.add_argument("--threshold", type=float, default=0.55, help="min score to expand")
     parser.add_argument("--db", default=":memory:")
     parser.add_argument("--fresh", action="store_true", help="ignore cached source results")
+    parser.add_argument("--deep", action="store_true", help="also run the slow Maigret sweep")
     parser.add_argument("--yes", action="store_true", help="(reserved) confirm as you go")
     return asyncio.run(main_async(parser.parse_args()))
 

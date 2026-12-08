@@ -160,8 +160,12 @@ class MaigretSource(Source):
         self.top = top
 
     def enabled(self, env) -> tuple[bool, str]:
-        if getattr(self.backend, "available", None) and not self.backend.available():
+        available = getattr(self.backend, "available", None)
+        if available is not None and not available():
             return False, "maigret is not installed (pip install maigret)"
+        # 50 sites is tens of seconds. That is a deliberate deep run, not a click.
+        if str(env.get("EDITH_MAIGRET", "")).lower() not in ("1", "true", "yes", "on"):
+            return False, "set EDITH_MAIGRET=1 to run the slow username sweep"
         return True, ""
 
     async def run(self, subject: Entity, ctx: SourceContext) -> SourceResult:

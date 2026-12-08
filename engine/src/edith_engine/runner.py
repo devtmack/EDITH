@@ -19,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import heapq
 import itertools
+import os
 import time
 import uuid
 from collections.abc import Iterable, Mapping
@@ -58,6 +59,7 @@ class RunReport:
     entity_ids: list[str] = field(default_factory=list)  # what this run discovered
     claim_ids: list[str] = field(default_factory=list)
     suggestions: list[dict[str, str]] = field(default_factory=list)  # next searches, not evidence
+    timings: dict[str, float] = field(default_factory=dict)  # seconds per source, for diagnosis
 
     def as_dict(self) -> dict[str, object]:
         return asdict(self)
@@ -80,7 +82,7 @@ class Runner:
         self.sources = list(sources)
         self.http = http or SafeClient()
         self.config = config or RunConfig()
-        self.env = env if env is not None else {}
+        self.env = env if env is not None else os.environ
         self.region = region
         self._clock = clock
         self._now = now
@@ -145,6 +147,11 @@ class Runner:
                     continue
 
                 anchor = self._is_anchor(entity_id)
+                # A name observed on a profile is not an identity: expanding it runs an
+                # expensive name search over people who merely share it. Seed names and
+                # human-confirmed names still expand; everything else is a suggestion.
+                if entity.kind is Kind.NAME and entity_id != seed.id and not anchor:
+                    continue
                 if depth > self.config.max_depth and not anchor:
                     continue
                 if depth > 0 and not anchor:
@@ -163,7 +170,7 @@ class Runner:
                     *(self._execute(source, entity, budget) for source in applicable)
                 )
 
-                for source, result, error, exhausted in outcomes:
+                for source, result, error, exhausted, elapsed in outcomes:
                     if exhausted:
                         report.status, report.reason = "budget", "request budget spent"
                         report.requests = budget.used
@@ -173,6 +180,9 @@ class Runner:
                         continue
                     if result is None:
                         continue
+                    report.timings[source.meta.name] = round(
+                        report.timings.get(source.meta.name, 0.0) + elapsed, 3
+                    )
 
                     for suggestion in result.stats.get("suggestions") or []:
                         if isinstance(suggestion, dict) and suggestion not in report.suggestions:
@@ -216,8 +226,9 @@ class Runner:
 
     async def _execute(
         self, source: Source, entity: Entity, budget: Budget
-    ) -> tuple[Source, SourceResult | None, str | None, bool]:
-        """Run one source for one entity. Returns (source, result, error, budget_hit)."""
+    ) -> tuple[Source, SourceResult | None, str | None, bool, float]:
+        """Run one source for one entity. Returns (source, result, error, budget_hit, seconds)."""
+        started = self._clock()
         ctx = SourceContext(
             source=source.meta,
             http=self.http,
@@ -239,13 +250,13 @@ class Runner:
                 claims=[Claim.model_validate(x) for x in cached.get("claims", [])],
                 stats=dict(cached.get("stats") or {}),
             )
-            return source, result, None, False
+            return source, result, None, False, round(self._clock() - started, 3)
         try:
             result = await source.run(entity, ctx)
         except BudgetExceeded:
-            return source, None, None, True
+            return source, None, None, True, round(self._clock() - started, 3)
         except Exception as exc:  # a source must not kill the run
-            return source, None, f"{source.meta.name} on {entity.value}: {exc}", False
+            return source, None, f"{source.meta.name} on {entity.value}: {exc}", False, round(self._clock() - started, 3)
         if source.meta.cache_ttl and result.complete:
             self.store.cache_set(
                 cache_key,
@@ -256,7 +267,7 @@ class Runner:
                 },
                 source.meta.cache_ttl,
             )
-        return source, result, None, False
+        return source, result, None, False, round(self._clock() - started, 3)
 
     def _claim_score(self, claim: Claim) -> float:
         return self.store.assess(claim.subject_id, claim.predicate.value, claim.target).score

@@ -89,3 +89,10 @@ async def test_it_is_disabled_with_a_reason_when_maigret_is_missing():
 
     ok, reason = MaigretSource(backend=NoLibrary()).enabled({})
     assert ok is False and "maigret" in reason
+
+
+def test_the_sweep_is_opt_in_even_when_installed():
+    source = MaigretSource(backend=FakeBackend())
+    ok, reason = source.enabled({})
+    assert ok is False and "EDITH_MAIGRET" in reason
+    assert source.enabled({"EDITH_MAIGRET": "1"}) == (True, "")
