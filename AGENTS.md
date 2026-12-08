@@ -19,7 +19,6 @@ Part 1 is what the owner has said. Part 2 describes the code as it is.
 ### Legality
 
 - EDITH is not built for legal or evidentiary use. It is a people-finder.
-- The owner has a long-term interest in law-enforcement and national-security use.
 
 ### Security
 
