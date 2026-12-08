@@ -53,6 +53,41 @@ or shows the leaked data itself: no passwords, hashes, cookies or stealer-log co
 
 No data brokers or people-search sites are used.
 
+## Saved profiles
+
+`edith/profiles/` keeps one profile per person that persists across lookups, so a
+later search of the same person reads back what's already known. Engine only for now:
+the pages to view profiles and mark facts come later.
+
+- **Identifiers** (username, email, phone, IP, name, platform account like
+  `instagram:johndoe123`, profile link) link many-to-many: one profile holds many,
+  and one identifier can sit on several profiles until you decide whose it is.
+- **Links between identifiers** (this email registered this username, this username
+  seen with that one) form a graph around each person.
+- **Facts** (location, employer, breach names, notes) hang off a profile.
+- **Every item keeps its sources** (module, site, URL, case and finding) and a confirm
+  state you set: unset (default), yes, no or maybe. A "no" is kept, so the same thing
+  found again later doesn't come back as new.
+- `ingest_case()` saves a case's results (and its linked cases) into a profile, all
+  unset; `profiles_for_case()` finds saved profiles that already hold a case's search term.
+- Linking uses identifiers, metadata and your own marks. No face or biometric matching.
+
+**Security.** Everything that says something about a person (labels, notes,
+identifier values, facts, sources) is encrypted with AES-256-GCM under
+`EDITH_PROFILE_KEY`; lookups use keyed blind indexes (HMAC-SHA256), so the database
+file alone shows structure (kinds, confirm states, timestamps, which rows share a
+value) but never the values. Each value is bound to its row, the store won't open
+with the wrong key, deleted pages are zeroed, and the file is owner-only. The key
+lives in `.env`, outside the `data/` folder, so a copied database or backup is
+unreadable on its own; it does not protect against someone who controls the running
+server. Without a key the store stays off rather than writing anything unencrypted.
+
+```
+python -m edith.profiles keygen   # make EDITH_PROFILE_KEY
+python -m edith.profiles check    # open the store with the current key
+python -m edith.profiles rotate   # re-encrypt under a new key (read from stdin)
+```
+
 ## Photo geolocation
 
 Upload a photo on the home page (JPEG, PNG, WebP, TIFF; HEIC with `pip install ".[heic]"`).
