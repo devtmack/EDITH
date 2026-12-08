@@ -237,8 +237,12 @@ code{font-family:var(--mono);font-size:12px}
 }
 @media (max-width:760px){
   body{overflow:auto}
-  .tabs,.crumb,.hide-s{display:none!important}
+  .tabs:not(:has([data-pane])),.crumb,.hide-s{display:none!important}
   .nav{padding:0 10px}
+  .nav:has(.tabs [data-pane]){height:auto;min-height:50px;flex-wrap:wrap;row-gap:0}
+  .nav:has(.tabs [data-pane])>.brand{min-height:50px}
+  .tabs:has([data-pane]){order:1;flex:0 0 100%;height:44px;gap:10px;margin:0;overflow-x:auto}
+  .tabs:has([data-pane])>.tab{flex:1 0 auto;justify-content:center}
   .ws{display:flex;flex-direction:column;height:auto}
   .panel,.center{overflow:visible}
   .panel.left{box-shadow:0 1px 0 var(--div-b)}
