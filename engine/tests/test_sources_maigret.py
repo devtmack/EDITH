@@ -36,7 +36,7 @@ def hit(**over):
 
 async def test_only_positively_scored_hits_become_claims():
     source = MaigretSource(backend=FakeBackend([
-        hit(),                                                      # strong: both markers
+        hit(data={"fullname": "Foo Bar"}),                          # strong: markers + a profile
         hit(site="Old", url="https://old.example/foo", check_type="status_code"),  # bare 2xx
         hit(site="Similar", url="https://s.example/foo", is_similar=True),         # lead only
         hit(site="Blocked", url="https://b.example/foo", status=429),              # unknown
@@ -54,6 +54,15 @@ async def test_only_positively_scored_hits_become_claims():
     assert strong.basis is Basis.PLATFORM and strong.match is Match.EXACT
     assert weak.basis is Basis.THIRD_PARTY and weak.match is Match.HANDLE
     assert result.stats == {"checked": 5, "accounts": 2, "weak": 3}
+
+
+async def test_both_markers_without_profile_data_is_presence_only():
+    """archive.org and wikipedia match any handle; markers alone are not a profile."""
+    source = MaigretSource(backend=FakeBackend([hit()]))  # both markers, no data
+    result = await source.run(Entity(kind=Kind.USERNAME, value="foo"), ctx_for(source))
+    claim = next(c for c in result.claims if c.predicate is Predicate.HAS_ACCOUNT)
+    assert claim.source.reliability == 0.45
+    assert claim.basis is Basis.THIRD_PARTY and claim.match is Match.HANDLE
 
 
 async def test_profile_fields_become_claims_on_the_account():

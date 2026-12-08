@@ -99,3 +99,18 @@ def test_deleting_an_entity_removes_its_claims_in_both_directions(store):
     assert store.claims_for(seed.id) == []
     assert store.get_entity(seed.id) is not None, "the seed survives"
     assert store.get_entity(name.id) is not None
+
+
+def test_source_reliability_survives_the_round_trip(store):
+    """It was silently lost, so every claim read back with reliability 1.0."""
+    e = Entity(kind=Kind.EMAIL, value="a@b.co")
+    target = Entity(kind=Kind.ACCOUNT, value="github.com:devtmack")
+    claim = Claim(
+        subject_id=e.id, predicate=Predicate.HAS_ACCOUNT, object_id=target.id,
+        basis=Basis.PLATFORM, source=SourceRef(id="maigret", reliability=0.8),
+    )
+    store.put_claim(claim)
+
+    stored = store.get_claim(claim.id)
+    assert stored.source.reliability == pytest.approx(0.8)
+    assert store.assess(e.id, Predicate.HAS_ACCOUNT.value, target.id).score == pytest.approx(0.72)
