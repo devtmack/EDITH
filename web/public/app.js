@@ -286,6 +286,51 @@ function geoFindings(items) {
   });
 }
 
+// Profile pictures are fetched and shrunk by the engine (edith/avatars.py); the browser
+// never contacts the site the picture came from.
+const avatarSrc = (findingId, n) => `/api/avatars/${Number(findingId)}/${Number(n)}.jpg`;
+const number = (n) => (typeof n === "number" ? n.toLocaleString("en-US") : String(n));
+
+function profileChips(d) {
+  const events = (d.events || []).filter((e) => e && e.date && e.what).slice(0, 4);
+  const stats = Object.entries(d.stats || {}).filter(([, v]) => typeof v === "number").slice(0, 5);
+  const work = (d.work || []).slice(0, 3);
+  if (!events.length && !stats.length && !work.length) return "";
+  return h`<div class="chips">
+    ${events.map((e) => h`<span class="tag min">${e.what}: ${e.date}</span>`)}
+    ${stats.map(([k, v]) => h`<span class="tag min">${number(v)} ${k.replace(/_/g, " ")}</span>`)}
+    ${work.map((w) => h`<span class="tag min">${w}</span>`)}
+  </div>`;
+}
+
+export function picturesCard(avatars) {
+  if (!avatars || !avatars.length) return "";
+  return h`<section class="card" id="pictures">
+    <div class="ph"><h2>${icon("media")}Profile pictures</h2><span class="tag min">${avatars.length}</span></div>
+    <p class="note">From the accounts found. Fetched by the EDITH server, not your browser. The same person often reuses a picture: matching ones are a strong link, different ones prove nothing.</p>
+    <div class="pics">${avatars.map((a) => h`<figure class="pic">
+      ${ext(a.url, h`<img src="${avatarSrc(a.finding_id, a.n)}" alt="Picture from ${a.site}" loading="lazy">`)}
+      <figcaption title="${a.site}">${a.site}</figcaption></figure>`)}</div>
+  </section>`;
+}
+
+export function timelineCard(events, labels) {
+  if (!events || !events.length) return "";
+  const years = [...new Set(events.map((e) => e.date.slice(0, 4)))];
+  return h`<section class="card" id="timeline">
+    <div class="ph"><h2>${icon("time")}Activity timeline</h2><span class="tag min">${events.length}</span></div>
+    <p class="note">Dated activity from every source in this case and its linked cases: sign-ups, last seen, profile edits, keys, commits and breaches. Oldest first. Dates are as each site reports them; commit dates are set by the author's computer.</p>
+    <table class="table tl">
+      <thead><tr><th>Date</th><th>What</th><th>Where</th></tr></thead>
+      <tbody>${years.map((y) => events.filter((e) => e.date.startsWith(y)).map((e, i) => h`<tr${i === 0 ? raw(' class="ystart"') : ""}>
+        <td class="date">${e.date}</td>
+        <td>${e.what}${e.confidence === "low" ? h` <span class="conf low">low</span>` : ""}</td>
+        <td>${ext(e.url, e.site)} <span class="muted small">${(labels && labels[e.module]) || e.module}</span></td>
+      </tr>`))}</tbody>
+    </table>
+  </section>`;
+}
+
 function findingsTable(module, items) {
   const breach = module === "hibp" || module === "xposedornot";
   return h`<table class="table">
@@ -303,12 +348,16 @@ function findingsTable(module, items) {
           <div class="chips">Exposed: ${(d.data_classes || []).map((c) => h`<span class="tag min">${c}</span>`)}</div>`;
       } else {
         details = h`${f.summary}
+          ${d.bio ? h`<div class="bio">${d.bio}</div>` : ""}
+          ${profileChips(d)}
           ${d.usernames && d.usernames.length ? h`<div class="muted">Linked usernames: ${d.usernames.join(", ")}</div>` : ""}
+          ${d.emails && d.emails.length ? h`<div class="muted">Emails: ${d.emails.join(", ")}</div>` : ""}
           ${d.check_type && f.effective === "low" && !f.corroborated ? h`<div class="muted">Weak check (${d.check_type}); verify by opening it.</div>` : ""}`;
       }
+      const pic = d.avatars && d.avatars.length && f.id ? h`<img class="thumb" src="${avatarSrc(f.id, 0)}" alt="" loading="lazy">` : "";
       return h`<tr>
         <td><span class="conf ${f.effective}">${f.effective}</span>${f.corroborated ? h` <span class="tag ok" title="Also found by another tool">confirmed</span>` : ""}</td>
-        <td>${ext(f.url, f.site)}</td>
+        <td><span class="site">${pic}${ext(f.url, f.site)}</span></td>
         <td>${details}</td>
       </tr>`;
     })}</tbody>
@@ -360,7 +409,7 @@ function graphView(graph) {
 }
 
 function timeline(years, breaches) {
-  return h`<div class="hist" id="timeline">
+  return h`<div class="hist" id="breach-years">
       <div class="ph"><h2 class="small">Breaches by year</h2><span class="small muted">${breaches || ""} breach names, no leaked data</span></div>
       <svg class="bars" viewBox="0 0 ${years.length * 40} 80" preserveAspectRatio="none" aria-hidden="true">
         ${years.map(([y, n, ht], i) => h`<rect class="bar${n ? " on" : ""}" x="${i * 40 + 6}" y="${62 - ht}" width="28" height="${ht > 0 ? ht : 1}"><title>${y}: ${n}</title></rect>
@@ -375,13 +424,16 @@ function inspector(data, kinds, textKinds) {
     return h`<p class="note">${c.kind === "image" ? "The photo and what EDITH worked out from it are in the middle." : "Nothing to inspect yet."}</p>`;
   }
   const idents = profile.identifiers || {};
-  const rows = [["names", "Names"], ["usernames", "Usernames"], ["emails", "Emails"], ["locations", "Locations"], ["links", "Linked pages"]];
+  const rows = [["names", "Names"], ["usernames", "Usernames"], ["emails", "Emails"], ["phones", "Phones"], ["locations", "Locations"], ["links", "Linked pages"]];
   return graph.nodes.map((n) => h`<div class="obj" id="obj-${n.id}"${n.id === state.selected ? "" : raw(" hidden")}>
     <div class="ihead"><span class="ibadge ${n.cls}">${icon(n.icon)}</span><div><h3 class="mono">${n.name}</h3><span class="small muted">${n.sub}</span></div></div>
+    ${n.avatar ? h`<img class="ipic" src="${avatarSrc(n.avatar[0], n.avatar[1])}" alt="Profile picture" loading="lazy">` : ""}
     ${n.root ? h`<table class="props">
       <tr><td>Type</td><td>${kinds[c.kind] || c.kind}</td></tr>
       <tr><td>Accounts</td><td>${graph.accounts}</td></tr>
       ${graph.breaches ? h`<tr><td>Breaches</td><td>${graph.breaches} (names only)</td></tr>` : ""}
+      ${(profile.avatars || []).length ? h`<tr><td>Pictures</td><td><a href="#findings" data-pane="findings">${profile.avatars.length}</a></td></tr>` : ""}
+      ${(profile.timeline || []).length ? h`<tr><td>Dated events</td><td><a href="#timeline" data-pane="timeline">${profile.timeline[0].date} to ${profile.timeline[profile.timeline.length - 1].date}</a></td></tr>` : ""}
       ${profile.cases.length > 1 ? h`<tr><td>Linked cases</td><td>${profile.cases.map((lc, i) => h`<a href="/cases/${lc.id}">${lc.query}</a>${i < profile.cases.length - 1 ? ", " : ""}`)}</td></tr>` : ""}
       ${rows.filter(([k]) => idents[k] && idents[k].length).map(([k, label]) => h`<tr><td>${label}</td><td>${idents[k].slice(0, 25).map(([v, cnt]) => h`<span class="tag min">${k === "links" ? ext(v, v) : v}${cnt > 1 ? ` ×${cnt}` : ""}</span> `)}</td></tr>`)}
       ${Object.keys(profile.corroborated || {}).length ? h`<tr><td>Confirmed by 2+ tools</td><td>${Object.entries(profile.corroborated).map(([d, mods]) => h`<span class="tag ok">${d} (${mods.join(", ")})</span> `)}</td></tr>` : ""}
@@ -422,7 +474,8 @@ async function showCase(caseId, { keepSelection = false, pane: wanted = "" } = {
   const { kinds, text_kinds: textKinds } = meta;
   const { case: c, jobs, groups, profile, active, graph, years, photo } = data;
   const title = c.title;
-  const names = [...(graph.nodes.length ? ["graph"] : []), "findings", ...(years.length ? ["timeline"] : []), "notes"];
+  const events = c.kind !== "image" ? profile.timeline || [] : [];
+  const names = [...(graph.nodes.length ? ["graph"] : []), "findings", ...(years.length || events.length ? ["timeline"] : []), "notes"];
   const pane = names.includes(wanted) ? wanted : names[0];
   state.pane = pane;
   const injection = groups.flatMap((g) => g.items).map((f) => f.data && f.data.agent && f.data.agent.injection_warning).filter(Boolean);
@@ -480,8 +533,10 @@ async function showCase(caseId, { keepSelection = false, pane: wanted = "" } = {
       ${injection.map((w) => h`<p class="callout warn">${icon("warning-sign")}<span><strong>Possible prompt injection in the photo:</strong> ${w}. The agent was told to ignore it; check the result with extra care.</span></p>`)}
     </section>` : ""}
     ${!groups.length ? h`<div class="empty">${icon(active ? "time" : "search")}<h3>${active ? "Waiting for results" : "Nothing found"}</h3><p class="muted">${active ? "Modules are still running." : "No module found anything for this search."}</p></div>` : ""}
+    ${c.kind !== "image" ? picturesCard(profile.avatars) : ""}
     ${groups.map((g) => groupCard(c.id, g))}`, "scroll pad", "findings")}
-    ${years.length ? paneBody("timeline", pane, timeline(years, graph.breaches)) : ""}
+    ${years.length || events.length ? paneBody("timeline", pane, h`${years.length ? timeline(years, graph.breaches) : ""}
+      ${events.length ? h`<div class="pad">${timelineCard(events, data.labels)}</div>` : ""}`) : ""}
     ${paneBody("notes", pane, h`<div class="ph"><h2>${icon("edit")}Notes</h2></div>
       <form data-action="note" data-case="${c.id}" class="stack sec">
         <textarea class="input" name="note" rows="8" aria-label="Case notes">${c.note}</textarea>

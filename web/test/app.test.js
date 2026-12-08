@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { h, weblink } from "../public/app.js";
+import { h, picturesCard, timelineCard, weblink } from "../public/app.js";
 import { ICONS } from "../public/icons.js";
 
 test("h escapes third-party text", () => {
@@ -29,4 +29,30 @@ test("every icon the engine names is in icons.js", () => {
   }
   const app = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
   for (const [, name] of app.matchAll(/icon\("([a-z-]+)"/g)) assert.ok(ICONS[name], name);
+});
+
+test("profile pictures come from the engine and captions are escaped", () => {
+  const html = String(picturesCard([
+    { finding_id: 7, n: 1, site: "<b>evil</b>", url: "javascript:alert(1)", confidence: "high" },
+    { finding_id: "1/../../x", n: 0, site: "GitHub", url: "https://github.com/jane", confidence: "high" },
+  ]));
+  assert.ok(html.includes('src="/api/avatars/7/1.jpg"'));
+  assert.ok(html.includes('src="/api/avatars/NaN/0.jpg"'), "ids are forced to numbers");
+  assert.ok(!html.includes("<b>evil</b>") && html.includes("&lt;b&gt;evil&lt;/b&gt;"));
+  assert.ok(!html.includes("javascript:"));
+  assert.ok(html.includes('href="https://github.com/jane"'));
+  assert.equal(String(picturesCard([])), "");
+});
+
+test("timeline groups by year and escapes third-party text", () => {
+  const html = String(timelineCard([
+    { date: "2013-10-04", what: "Email in a data breach", site: "Adobe", url: "", module: "xposedornot", confidence: "high" },
+    { date: "2019", what: "<img src=x onerror=alert(1)>", site: "Site", url: "https://s.example", module: "maigret", confidence: "low" },
+    { date: "2019-04-02", what: "Duolingo account created", site: "Duolingo", url: "https://www.duolingo.com/profile/j", module: "duolingo", confidence: "high" },
+  ], { maigret: "Accounts by username" }));
+  assert.equal((html.match(/class="ystart"/g) || []).length, 2);
+  assert.ok(!html.includes("<img src=x") && html.includes("&lt;img src=x"));
+  assert.ok(html.includes("Accounts by username"));
+  assert.ok(html.includes('<span class="conf low">low</span>'));
+  assert.equal(String(timelineCard([], {})), "");
 });

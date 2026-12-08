@@ -184,6 +184,15 @@ class Database:
             out.append(d)
         return out
 
+    def get_finding(self, finding_id: int) -> dict | None:
+        with self.tx() as c:
+            row = c.execute("SELECT * FROM findings WHERE id=?", (finding_id,)).fetchone()
+        if not row:
+            return None
+        d = dict(row)
+        d["data"] = json.loads(d["data"] or "{}")
+        return d
+
     # cache: small key/value store for API responses (breach catalog, lookups)
     def cache_get(self, key: str, max_age: float) -> Any | None:
         with self.tx() as c:

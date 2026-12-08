@@ -11,6 +11,7 @@ import hashlib
 
 import httpx
 
+from ..enrich import event, picture_url
 from . import Finding, Module, ModuleResult
 
 API = "https://api.gravatar.com/v3/profiles/{}"
@@ -44,7 +45,12 @@ def finding_from_profile(p: dict) -> Finding:
                 for a in accounts
             ],
             "avatar_url": p.get("avatar_url"),
+            "avatars": [u for u in (picture_url(p.get("avatar_url")),) if u],
             "description": p.get("description"),
+            "bio": p.get("description") or "",
+            "work": [x for x in (p.get("job_title"), p.get("company")) if x],
+            "events": [e for e in (event(p.get("registration_date"), "Gravatar profile created"),
+                                   event(p.get("last_profile_edit"), "Gravatar profile edited")) if e],
         },
     )
 

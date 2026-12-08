@@ -49,6 +49,8 @@ edith/web.py         API routes      edith/auth.py     scrypt login, throttle
 edith/access.py      Access token    edith/jobs.py     worker threads
 edith/db.py          SQLite          edith/correlate.py cross-checks, pivots
 edith/modules/       one file per lookup (Module.run -> ModuleResult)
+edith/enrich.py      profile fields (pictures, dates, bio, counts) into one shape
+edith/avatars.py     fetches profile pictures for the site, public addresses only
 edith/profiles/      encrypted store, graph, card, API
 edith/geo/           photo metadata, geolocation backends, scoring
 web/public/          app.js (whole site), style.css, icons.js, index.html, _headers, _redirects
@@ -72,7 +74,7 @@ CI (`.github/workflows`): `tests.yml` runs pytest (3.11, 3.13) and `npm test` (N
 
 Deploy: merging to `main` deploys. Pages builds `web/` (output `public`); the server's `edith-update.timer` runs `deploy/update.sh` every 15 min (fast-forward + rebuild).
 
-New lookup module: subclass `edith.modules.Module` (`name`, `label`, `kinds`), return `ModuleResult` of `Finding`s, add to `all_modules()`. Put names/usernames/emails/links/locations in `Finding.data` under those keys. New geo backend: a function in `edith/geo/pipeline.py` `REASONERS` returning `AgentResult`.
+New lookup module: subclass `edith.modules.Module` (`name`, `label`, `kinds`), return `ModuleResult` of `Finding`s, add to `all_modules()`. Put names/usernames/emails/phones/links/locations in `Finding.data` under those keys; profile pictures under `avatars`, dated activity under `events` (`[{"date", "what"}]`), plus `bio`, `stats`, `work`; `edith.enrich` turns a site's raw profile fields into these keys. New geo backend: a function in `edith/geo/pipeline.py` `REASONERS` returning `AgentResult`.
 
 ## Other docs (open only when needed)
 

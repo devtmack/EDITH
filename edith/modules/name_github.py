@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import httpx
 
+from ..enrich import event, picture_url
 from . import Finding, Module, ModuleResult
 
 SEARCH = "https://api.github.com/search/users"
@@ -19,6 +20,24 @@ MAX_PROFILES = 10
 
 def _norm(s: str | None) -> str:
     return " ".join((s or "").casefold().split())
+
+
+def user_details(u: dict) -> dict:
+    """Pictures, dates and counts from a GitHub user object, in the keys of edith.enrich."""
+    out: dict = {}
+    avatar = picture_url(u.get("avatar_url"))
+    if avatar:
+        out["avatars"] = [avatar]
+    events = [e for e in (event(u.get("created_at"), "GitHub account created"),
+                          event(u.get("updated_at"), "GitHub profile updated")) if e]
+    if events:
+        out["events"] = events
+    stats = {k: u[k] for k in ("followers", "following", "public_repos") if isinstance(u.get(k), int)}
+    if stats:
+        out["stats"] = stats
+    if u.get("company"):
+        out["work"] = [str(u["company"])]
+    return out
 
 
 def finding_from_user(u: dict, query: str) -> Finding:
@@ -41,6 +60,7 @@ def finding_from_user(u: dict, query: str) -> Finding:
             "links": links,
             "bio": u.get("bio"),
             "created_at": u.get("created_at"),
+            **user_details(u),
         },
     )
 

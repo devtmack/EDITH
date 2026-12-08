@@ -75,8 +75,14 @@ def case_graph(case: dict, groups: dict[str, list[dict]], labels: dict[str, str]
             "props": [("Site", f["site"]), ("Confidence", f["effective"].capitalize()),
                       ("Found by", labels.get(module, module))]
             + ([("Confirmed", "Found by 2 or more tools")] if f["corroborated"] else [])
-            + ([("Details", f["summary"])] if f.get("summary") else []),
+            + ([("Details", f["summary"])] if f.get("summary") else [])
+            + [(e["what"], e["date"]) for e in (f["data"].get("events") or [])[:4]
+               if isinstance(e, dict) and e.get("what") and e.get("date")]
+            + ([("Bio", str(f["data"]["bio"])[:300])] if f["data"].get("bio") else [])
+            + [(k.replace("_", " ").capitalize(), "{:,}".format(v)) for k, v in (f["data"].get("stats") or {}).items()
+               if isinstance(v, int)][:4],
             "data": f["data"],
+            "avatar": [f["id"], 0] if f["data"].get("avatars") and f.get("id") else None,
         }
         others.append(n)
         acct_nodes.append(n)
