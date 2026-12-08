@@ -48,7 +48,10 @@ class Settings:
     auto_pivot: bool = True
     auto_pivot_max: int = 3
     holehe_password_recovery: bool = False
-    holehe_timeout: int = 10
+    holehe_timeout: int = 15
+    holehe_concurrency: int = 8
+    holehe_retries: int = 2
+    holehe_time_budget: int = 240
     hibp_api_key: str | None = None
     xposedornot_enabled: bool = True
     default_region: str = "US"
@@ -78,7 +81,10 @@ class Settings:
             auto_pivot=_bool(e("EDITH_AUTO_PIVOT"), default=True),
             auto_pivot_max=max(0, _int(e("EDITH_AUTO_PIVOT_MAX"), 3)),
             holehe_password_recovery=_bool(e("EDITH_HOLEHE_PASSWORD_RECOVERY")),
-            holehe_timeout=max(1, _int(e("EDITH_HOLEHE_TIMEOUT"), 10)),
+            holehe_timeout=max(1, _int(e("EDITH_HOLEHE_TIMEOUT"), 15)),
+            holehe_concurrency=max(1, _int(e("EDITH_HOLEHE_CONCURRENCY"), 8)),
+            holehe_retries=max(0, _int(e("EDITH_HOLEHE_RETRIES"), 2)),
+            holehe_time_budget=max(10, _int(e("EDITH_HOLEHE_TIME_BUDGET"), 240)),
             hibp_api_key=e("HIBP_API_KEY") or None,
             xposedornot_enabled=_bool(e("EDITH_XPOSEDORNOT"), default=True),
             default_region=(e("EDITH_DEFAULT_REGION") or "US").upper(),
