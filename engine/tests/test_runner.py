@@ -263,3 +263,23 @@ async def test_a_name_seed_yields_suggestions_and_no_claims():
     assert "johndoe" in handles
     assert all(s["kind"] == "username" for s in report.suggestions)
     store.close()
+
+
+async def test_rate_limiters_are_shared_across_entities_within_a_run():
+    class Two(Source):
+        meta = SourceMeta(
+            name="two", label="two", accepts=frozenset({Kind.EMAIL, Kind.USERNAME}),
+            produces=frozenset({Kind.USERNAME}), cache_ttl=0,
+        )
+
+        async def run(self, subject, ctx):
+            u = ctx.entity(Kind.USERNAME, "x" + subject.id[-6:])
+            ctx.claim(subject, Predicate.HAS_ACCOUNT, u)
+            return ctx.result()
+
+    store = SqliteStore(":memory:")
+    r = runner(store, [Two()])
+    await r.run(Entity(kind=Kind.EMAIL, value="a@b.co"))
+    limiter = r._limiters["two"]
+    assert r._limiter_for(Two()) is limiter, "pacing must persist across entities"
+    store.close()

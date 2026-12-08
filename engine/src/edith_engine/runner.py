@@ -27,7 +27,7 @@ from datetime import datetime, timezone
 
 from .model import Claim, Entity, Kind, Status
 from .net import SafeClient
-from .sources.base import Budget, BudgetExceeded, Source, SourceContext, SourceResult
+from .sources.base import Budget, BudgetExceeded, RateLimiter, Source, SourceContext, SourceResult
 from .store.base import Store
 
 
@@ -84,6 +84,7 @@ class Runner:
         self.region = region
         self._clock = clock
         self._now = now
+        self._limiters: dict[str, RateLimiter] = {}
 
     # --- helpers ----------------------------------------------------------
     def _enabled_sources(self) -> list[Source]:
@@ -110,6 +111,7 @@ class Runner:
             self.store.start_run(run_id, seed.id, asdict(self.config))
         budget = Budget(self.config.max_requests)
         sources = self._enabled_sources()
+        self._limiters = {}  # one limiter per source for the whole run, not per entity
         started = self._clock()
         report = RunReport(run_id=run_id, seed_id=seed.id, status="complete")
         report.entity_ids.append(seed.id)  # the seed is part of what the run "found"
@@ -160,6 +162,7 @@ class Runner:
                         secrets=self.env,
                         region=self.region,
                         now=self._now(),
+                        limiter=self._limiter_for(source),
                     )
                     before_claims = len(self.store.all_claims())
                     before_entities = len(self.store.all_entities())
@@ -232,6 +235,14 @@ class Runner:
             report.status, report.reason = "error", str(exc)
 
         return self._finish(report, started, budget)
+
+    def _limiter_for(self, source: Source) -> RateLimiter:
+        """Pacing must survive across entities; a fresh limiter per entity resets it."""
+        limiter = self._limiters.get(source.meta.name)
+        if limiter is None:
+            limiter = RateLimiter(source.meta.rate.per_minute)
+            self._limiters[source.meta.name] = limiter
+        return limiter
 
     def _claim_score(self, claim: Claim) -> float:
         return self.store.assess(claim.subject_id, claim.predicate.value, claim.target).score

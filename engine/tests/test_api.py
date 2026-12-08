@@ -164,3 +164,10 @@ def test_a_restart_does_not_leave_a_run_running_forever():
         pass  # startup reconciles
     assert store.get_run("orphan")["status"] == "error"
     store.close()
+
+
+def test_run_history_is_listed(client):
+    first = client.post("/api/runs", json={"query": "a@b.co"}).json()
+    runs = client.get("/api/runs").json()["runs"]
+    assert any(r["run_id"] == first["run_id"] for r in runs)
+    assert all({"run_id", "status", "seed_id"} <= set(r) for r in runs)

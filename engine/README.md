@@ -35,6 +35,8 @@ a fact.
 - **Suggestions** — a name seed yields plausible handles (`johndoe`, `john.doe`, `jdoe`) and
   an email yields its local part, as *leads* the UI can offer as one-click searches. They
   never become claims.
+- **Run history** — `GET /api/runs` lists recent runs with their reports, so a UI can show
+  what was done and when.
 - **Background runs** — `background: true` returns a `run_id` at once; poll
   `GET /api/runs/{id}`. A restart marks interrupted runs `error` instead of leaving them
   "running" forever.

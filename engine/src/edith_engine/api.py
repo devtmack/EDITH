@@ -150,6 +150,10 @@ def create_app(store: Store, sources: list[Source], *, http=None, region: str = 
         ]
         return body
 
+    @app.get("/api/runs")
+    def list_runs(limit: int = 50) -> dict[str, object]:
+        return {"runs": store.list_runs(limit)}
+
     @app.get("/api/runs/{run_id}")
     def get_run(run_id: str) -> dict[str, object]:
         run = store.get_run(run_id)

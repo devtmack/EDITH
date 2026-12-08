@@ -291,6 +291,22 @@ class SqliteStore(Store):
             )
             self._db.commit()
 
+    def list_runs(self, limit: int = 50) -> list[dict[str, object]]:
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT id, seed_id, status, reason, started_at, finished_at, report"
+                " FROM runs ORDER BY started_at DESC LIMIT ?",
+                (max(1, limit),),
+            ).fetchall()
+        return [
+            {
+                "run_id": row["id"], "seed_id": row["seed_id"], "status": row["status"],
+                "reason": row["reason"], "started_at": row["started_at"],
+                "finished_at": row["finished_at"], "report": json.loads(row["report"]),
+            }
+            for row in rows
+        ]
+
     def fail_stale_runs(self) -> int:
         """Mark runs left 'running' by a previous process. One engine, one process."""
         with self._lock:
