@@ -11,7 +11,7 @@ paid key and a lower reliability.
 from __future__ import annotations
 
 import phonenumbers
-from phonenumbers import NumberParseException, PhoneNumberFormat, PhoneNumberType, carrier
+from phonenumbers import NumberParseException, PhoneNumberFormat, PhoneNumberType, carrier, geocoder
 
 from ..model import Basis, Entity, Kind, Predicate
 from ..sources.base import Cost, RateLimit, Source, SourceContext, SourceMeta, SourceResult
@@ -55,12 +55,19 @@ class PhoneNumberSource(Source):
             return ctx.result(complete=False, stats={"valid": False})
 
         region = phonenumbers.region_code_for_number(number) or ""
-        if region:
+        # Where the number was issued, from the numbering plan's own data: far more
+        # useful than a bare "us", and still only a claim about the number.
+        place = ""
+        try:
+            place = geocoder.description_for_number(number, "en") or geocoder.country_name_for_number(number, "en") or ""
+        except Exception:
+            place = ""
+        if not place and region:
+            place = geocoder.country_name_for_number(number, "en") or region
+        if place:
             ctx.claim(
-                subject,
-                Predicate.LOCATED_IN,
-                ctx.entity(Kind.LOCATION, region),
-                raw=f"numbering plan region {region}",
+                subject, Predicate.LOCATED_IN, ctx.entity(Kind.LOCATION, place),
+                raw="numbering plan area for this number",
             )
 
         line_type = _LINE_TYPES.get(phonenumbers.number_type(number))
@@ -76,6 +83,7 @@ class PhoneNumberSource(Source):
             stats={
                 "valid": True,
                 "region": region,
+                "place": place,
                 "line_type": line_type,
                 "e164": phonenumbers.format_number(number, PhoneNumberFormat.E164),
                 "international": phonenumbers.format_number(number, PhoneNumberFormat.INTERNATIONAL),

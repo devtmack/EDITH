@@ -102,3 +102,15 @@ def _fresh(response):
             response.status_code, headers=dict(response.headers), content=response.content
         )
     return handler
+
+
+async def test_phone_location_is_a_place_not_a_country_code():
+    ctx = SourceContext(source=PhoneNumberSource.meta, http=client_returning(httpx.Response(500)),
+                        limiter=RateLimiter(per_minute=60000))
+    subject = Entity(kind=Kind.PHONE, value="+1 650 253 0000")
+    result = await PhoneNumberSource().run(subject, ctx)
+
+    place = next(e for e in result.entities if e.kind is Kind.LOCATION)
+    assert place.value != "us", "a bare region code is not a place"
+    assert "mountain view" in place.value.lower()
+    assert result.stats["place"]

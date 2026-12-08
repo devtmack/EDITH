@@ -24,3 +24,31 @@ def test_empty_name_gives_nothing():
 
 def test_limit_is_respected():
     assert len(username_candidates("John Doe", limit=3)) == 3
+
+
+async def test_an_email_seed_suggests_its_local_part():
+    from edith_engine.model import Entity, Kind
+    from edith_engine.net import PinnedTransport, SafeClient
+    from edith_engine.sources.base import RateLimiter, SourceContext
+    from edith_engine.sources.leads import EmailLeadsSource
+
+    import httpx
+
+    class Dummy:
+        async def aclose(self):
+            return None
+
+    ctx = SourceContext(
+        source=EmailLeadsSource.meta,
+        http=SafeClient(transport=PinnedTransport(inner=httpx.MockTransport(lambda r: httpx.Response(500)),
+                                                  resolver=lambda h, p: _resolver(h, p))),
+        limiter=RateLimiter(per_minute=60000),
+    )
+    result = await EmailLeadsSource().run(Entity(kind=Kind.EMAIL, value="John.Doe+tag@example.com"), ctx)
+    values = [s["value"] for s in result.stats["suggestions"]]
+    assert values == ["john.doe", "johndoe"]
+    assert result.claims == []
+
+
+async def _resolver(host, port):
+    return ["93.184.216.34"]

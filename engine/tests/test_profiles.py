@@ -116,6 +116,7 @@ def test_card_reports_what_it_knows(store, graph):
         ("123 Main St, Richmond, VA 23220", "Richmond, VA"),
         ("Richmond, Virginia, USA", "Richmond, Virginia"),
         ("Harrisonburg, VA 22801, United States", "Harrisonburg, VA"),
+        ("Mountain View, CA", "Mountain View, CA"),
         ("Berlin, Germany", "Berlin, Germany"),
         ("", ""),
     ],

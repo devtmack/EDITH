@@ -31,3 +31,34 @@ class NameLeadsSource(Source):
                 ]
             }
         )
+
+
+class EmailLeadsSource(Source):
+    """[leads] The local part of an email is a likely handle. Never evidence."""
+
+    meta = SourceMeta(
+        name="email_leads",
+        label="Suggested usernames from an email",
+        accepts=frozenset({Kind.EMAIL}),
+        produces=frozenset(),
+        basis=None,
+        cost=Cost.LOCAL,
+        rate=RateLimit(per_minute=6000, concurrency=1),
+        cache_ttl=0,
+        citation="local-part heuristics",
+    )
+
+    async def run(self, subject: Entity, ctx: SourceContext) -> SourceResult:
+        local = subject.value.split("@", 1)[0].split("+", 1)[0]
+        candidates = []
+        for value in (local, local.replace(".", ""), local.replace("_", "")):
+            if len(value) >= 3 and value not in candidates:
+                candidates.append(value)
+        return ctx.result(
+            stats={
+                "suggestions": [
+                    {"kind": Kind.USERNAME.value, "value": value, "reason": "from the email local part"}
+                    for value in candidates
+                ]
+            }
+        )

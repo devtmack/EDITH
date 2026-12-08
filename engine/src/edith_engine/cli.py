@@ -17,7 +17,7 @@ from .profiles import build_profile
 from .seeds import detect
 from .runner import RunConfig, Runner
 from .sources.github import GitHubEmailSource, GitHubUsernameSource
-from .sources.leads import NameLeadsSource
+from .sources.leads import EmailLeadsSource, NameLeadsSource
 from .sources.gravatar import GravatarSource
 from .sources.phonenumber import PhoneNumberSource
 from .sources.username_sweep import (
@@ -51,6 +51,7 @@ def default_sources():
         XposedOrNotSource(),
         WebsiteSource(),
         NameLeadsSource(),
+        EmailLeadsSource(),
     ]
 
 

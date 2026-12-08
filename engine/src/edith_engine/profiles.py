@@ -42,7 +42,8 @@ BUCKETS: dict[Predicate, str] = {
     Predicate.HAS_AVATAR: "avatars",
 }
 
-_COUNTRIES = {"usa", "us", "united states", "united states of america", "uk", "united kingdom", "ca", "canada"}
+_COUNTRIES = {"usa", "us", "united states", "united states of america", "uk", "united kingdom",
+              "canada"}  # not "ca": that is California far more often than Canada
 
 
 def normalize_place(value: str) -> str:
