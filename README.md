@@ -39,6 +39,14 @@ or shows the leaked data itself: no passwords, hashes, cookies or stealer-log co
   same breach, it is marked confirmed and goes up one level.
 - **False-positive filtering.** Maigret's known-broken sites are skipped. Blocked,
   rate-limited and timed-out checks are counted as "couldn't check", never as hits.
+- **Email account checks.** EDITH runs holehe's ~120 checks itself: 8 at a time
+  (`EDITH_HOLEHE_CONCURRENCY`), with current browser user agents in place of
+  holehe's 2015-era ones, and up to 2 slower retry rounds with backoff for
+  rate-limited, blocked or timed-out checks. Every failure gets a reason (rate-limited,
+  blocked, timed out, network, or site changed), saved in the job's stats. A site
+  whose check failed on 3 searches in a row is reported as out of service, not as a
+  failure of this search, until it answers again. To see each site's answer from the
+  server's own IP: `docker compose exec edith python -m edith email-sites someone@example.com`.
 - **Cross-checking.** When two different tools find an account on the same site
   (say Maigret on a username and holehe on a linked email), the hit is marked
   confirmed and its confidence goes up one level.

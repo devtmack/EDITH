@@ -44,7 +44,10 @@ def test_holehe_results():
     ])
     assert [f.site for f in res.findings] == ["twitter.com"]
     assert res.findings[0].data["emailrecovery"] == "j***@gmail.com"
-    assert res.stats == {"checked": 3, "found": 1, "not_found": 1, "unknown": 1}
+    assert {k: res.stats[k] for k in ("checked", "found", "not_found", "unknown")} == {
+        "checked": 3, "found": 1, "not_found": 1, "unknown": 1}
+    assert res.stats["failed_sites"] == {"amazon.com": "rate-limited"}
+    assert res.message == "Registered on 1 of 2 sites that answered; 1 could not be checked (1 rate-limited)"
 
 
 def test_holehe_skips_password_recovery_checks_by_default():
