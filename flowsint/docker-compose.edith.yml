@@ -1,0 +1,85 @@
+# EDITH overlay for Flowsint's production compose.
+#
+#   docker compose -f docker-compose.prod.yml -f docker-compose.edith.yml up -d --build
+#
+# Why an overlay: the prod file pulls prebuilt ghcr images, which do NOT contain
+# EDITH's enrichers or the nodeKey patch. This overlay builds those images from the
+# vendored source instead, and adds the engine on the same network.
+#
+# The build needs GitHub reachable: flowsint-enrichers depends on reconcrawl,
+# recontrack and maigret, which exist only as uv git sources (see engine/docs/OPERATIONS.md).
+services:
+  api:
+    build:
+      context: ./flowsint-api
+    image: edith-flowsint-api:local
+    environment:
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-flowsint}:${POSTGRES_PASSWORD:-flowsint}@postgres:5432/${POSTGRES_DB:-flowsint}
+      - SSRF_ALLOWED_PRIVATE_HOSTS=${SSRF_ALLOWED_PRIVATE_HOSTS:-}
+      - NEO4J_URI_BOLT=bolt://neo4j:7687
+      - NEO4J_USERNAME=${NEO4J_USERNAME}
+      - NEO4J_PASSWORD=${NEO4J_PASSWORD}
+      - AUTH_SECRET=${AUTH_SECRET}
+      - MASTER_VAULT_KEY_V1=${MASTER_VAULT_KEY_V1}
+      - REDIS_URL=redis://redis:6379/0
+      # The engine, on the private network. It is never published to the host.
+      - EDITH_ENGINE_URL=http://edith-engine:8100
+      # Leave empty to run the engine without auth (it is loopback-only). If you set
+      # this, the enricher client must send the same bearer token or every run 401s.
+      - EDITH_ENGINE_TOKEN=${EDITH_ENGINE_TOKEN:-}
+    depends_on:
+      edith-engine:
+        condition: service_started
+
+  celery:
+    build:
+      context: ./flowsint-api
+    image: edith-flowsint-api:local
+    environment:
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-flowsint}:${POSTGRES_PASSWORD:-flowsint}@postgres:5432/${POSTGRES_DB:-flowsint}
+      - SSRF_ALLOWED_PRIVATE_HOSTS=${SSRF_ALLOWED_PRIVATE_HOSTS:-}
+      - NEO4J_URI_BOLT=bolt://neo4j:7687
+      - NEO4J_USERNAME=${NEO4J_USERNAME}
+      - NEO4J_PASSWORD=${NEO4J_PASSWORD}
+      - MASTER_VAULT_KEY_V1=${MASTER_VAULT_KEY_V1}
+      - REDIS_URL=redis://redis:6379/0
+      - SKIP_MIGRATIONS=true
+      - AUTH_SECRET=${AUTH_SECRET}
+      - EDITH_ENGINE_URL=http://edith-engine:8100
+      - EDITH_ENGINE_TOKEN=${EDITH_ENGINE_TOKEN:-}
+    depends_on:
+      edith-engine:
+        condition: service_started
+
+  app:
+    build:
+      context: ./flowsint-app
+    image: edith-flowsint-app:local
+
+  edith-engine:
+    build:
+      context: ../engine
+    image: edith-engine:local
+    container_name: edith-engine
+    restart: unless-stopped
+    environment:
+      EDITH_DB_PATH: /data/edith.db
+      # Coverage defaults: the full 1,000-site sweep and the 121 registration checks.
+      # Both are slow by nature; results are cached for an hour per source.
+      EDITH_MAIGRET: "1"
+      EDITH_MAIGRET_TOP: ${EDITH_MAIGRET_TOP:-1000}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      PDL_API_KEY: ${PDL_API_KEY:-}
+      EDITH_CONTACT: ${EDITH_CONTACT:-}
+    volumes:
+      - edith_engine_data:/data
+    networks:
+      - flowsint_network
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8100/healthz', timeout=4).status == 200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  edith_engine_data:
