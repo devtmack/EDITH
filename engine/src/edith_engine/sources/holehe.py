@@ -5,7 +5,7 @@ reset flow whether the address is known. The site answering "already registered"
 platform asserting it, so the claim is `platform_observed` and `Match.EXACT` — this is
 the one direction where an email legitimately identifies an account.
 
-It is **opt-in** (`EDITH_HOLEHE=1`) for two reasons that are not technical:
+It runs by default; `EDITH_HOLEHE=0` turns it off. Two consequences worth knowing:
 every check is a request the site did not invite, which most sites' terms forbid, and
 sites rate-limit or block the source IP when they notice. Run it from the server, not
 from a residential address you care about.
@@ -73,8 +73,8 @@ class HoleheSource(Source):
         self.budget = budget
 
     def enabled(self, env) -> tuple[bool, str]:
-        if str(env.get("EDITH_HOLEHE", "")).strip().casefold() not in TRUE:
-            return False, "set EDITH_HOLEHE=1 to run registration checks (slow, and sites block)"
+        if str(env.get("EDITH_HOLEHE", "1")).strip().casefold() in ("0", "false", "no", "off"):
+            return False, "disabled by EDITH_HOLEHE=0"
         try:
             self._loader()
         except Exception:

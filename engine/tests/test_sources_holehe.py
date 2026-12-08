@@ -70,16 +70,16 @@ async def test_the_time_budget_ends_it_cleanly():
     assert "budget" in result.stats["reason"]
 
 
-def test_it_is_opt_in():
+def test_it_runs_by_default_and_can_be_turned_off():
     source = HoleheSource(loader=loader_with(hit))
-    ok, reason = source.enabled({})
-    assert ok is False and "EDITH_HOLEHE" in reason
-    assert source.enabled({"EDITH_HOLEHE": "1"}) == (True, "")
+    assert source.enabled({}) == (True, "")
+    ok, reason = source.enabled({"EDITH_HOLEHE": "0"})
+    assert ok is False and "EDITH_HOLEHE=0" in reason
 
 
 def test_missing_library_is_reported():
     def broken():
         raise ImportError("no holehe")
 
-    ok, reason = HoleheSource(loader=broken).enabled({"EDITH_HOLEHE": "1"})
+    ok, reason = HoleheSource(loader=broken).enabled({})
     assert ok is False and "not installed" in reason
