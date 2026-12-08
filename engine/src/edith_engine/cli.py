@@ -23,6 +23,7 @@ from .sources.maigret import MaigretSource
 from .sources.gravatar import GravatarSource
 from .sources.pgp import OpenPgpKeysSource, ProtonKeysSource, UbuntuKeysSource
 from .sources.phonenumber import PhoneNumberSource
+from .sources.twilio import TwilioLookupSource
 from .sources.username_sweep import (
     DevToSource,
     DockerHubSource,
@@ -38,10 +39,11 @@ from .store.sqlite import SqliteStore
 
 
 def default_sources():
-    """Everything that needs no paid key. Grows as sources land."""
+    """Every source. Paid ones stay off until their keys are set. Grows as sources land."""
     return [
         GravatarSource(),
         PhoneNumberSource(),
+        TwilioLookupSource(),  # paid: off until its keys are set
         GitHubEmailSource(),
         GitHubUsernameSource(),
         GitHubNameSource(),
