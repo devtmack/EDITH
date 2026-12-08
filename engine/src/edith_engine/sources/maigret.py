@@ -24,7 +24,7 @@ from urllib.parse import urlsplit
 
 from ..model import Basis, Entity, Kind, Match, Predicate
 from ..sources.base import Cost, RateLimit, Source, SourceContext, SourceMeta, SourceResult
-from .maigret_scoring import classify, judge
+from .maigret_scoring import Evidence, classify, judge
 
 DEFAULT_TOP = 50  # breadth vs latency: 50 sites is a few seconds, 1000 is minutes
 
@@ -187,6 +187,11 @@ class MaigretSource(Source):
                 blocked=hit.status in (401, 403, 429, 999),
                 status=hit.status,
             )
+            # A marker list matching is not proof of a profile: archive.org and
+            # wikipedia match on any handle. Without parsed profile data, treat it as
+            # presence-only (C1's 0.45 row), not the 0.80 "both markers" row.
+            if evidence in (Evidence.MESSAGE_BOTH, Evidence.URL_PRESENCE) and not hit.data:
+                evidence = Evidence.MESSAGE_PRESENCE_ONLY
             verdict = judge(evidence)
             if not hit.found or not verdict.is_positive:
                 weak += 1

@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS claims (
     value        TEXT,
     basis        TEXT NOT NULL,
     match        TEXT NOT NULL DEFAULT 'exact',
+    source_reliability REAL NOT NULL DEFAULT 1.0,
     source_id    TEXT NOT NULL,
     source_url   TEXT NOT NULL DEFAULT '',
     source_method TEXT NOT NULL DEFAULT 'http',
@@ -107,6 +108,10 @@ class SqliteStore(Store):
             if "match" not in columns:  # database predates the match dimension
                 self._db.execute(
                     "ALTER TABLE claims ADD COLUMN match TEXT NOT NULL DEFAULT 'exact'"
+                )
+            if "source_reliability" not in columns:  # database predates reliability
+                self._db.execute(
+                    "ALTER TABLE claims ADD COLUMN source_reliability REAL NOT NULL DEFAULT 1.0"
                 )
 
     # --- entities ---------------------------------------------------------
@@ -192,9 +197,9 @@ class SqliteStore(Store):
         with self._lock:
             self._db.execute(
                 """INSERT INTO claims (id, subject_id, predicate, object_id, value, basis, match,
-                        source_id, source_url, source_method, retrieved_at, raw, status,
+                        source_reliability, source_id, source_url, source_method, retrieved_at, raw, status,
                         first_seen, last_seen, observations)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                    ON CONFLICT(id) DO UPDATE SET
                         observations = claims.observations + excluded.observations,
                         last_seen = excluded.last_seen,
@@ -203,7 +208,7 @@ class SqliteStore(Store):
                 (
                     claim.id, claim.subject_id, claim.predicate.value, claim.object_id,
                     claim.value, claim.basis.value, claim.match.value,
-                    claim.source.id, claim.source.url,
+                    claim.source.reliability, claim.source.id, claim.source.url,
                     claim.source.method, claim.source.retrieved_at.isoformat(), claim.raw,
                     claim.status.value, claim.first_seen.isoformat(), claim.last_seen.isoformat(),
                     claim.observations,
@@ -246,7 +251,7 @@ class SqliteStore(Store):
                 "match": row["match"],
                 "source": SourceRef(
                     id=row["source_id"], url=row["source_url"], method=row["source_method"],
-                    retrieved_at=_dt(row["retrieved_at"]),
+                    retrieved_at=_dt(row["retrieved_at"]), reliability=row["source_reliability"],
                 ),
                 "raw": row["raw"], "status": row["status"],
                 "first_seen": _dt(row["first_seen"]), "last_seen": _dt(row["last_seen"]),
