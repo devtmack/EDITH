@@ -30,6 +30,7 @@ from . import __version__
 from .access import HEADER as ACCESS_HEADER
 from .access import AccessDenied, AccessVerifier
 from .auth import LoginThrottle, verify_password
+from .avatars import AvatarCache, AvatarError
 from .config import Settings
 from .correlate import build_profile, effective_confidence
 from .db import Database
@@ -91,6 +92,7 @@ def create_app(
     inline_jobs: bool = False,
     access: AccessVerifier | None = None,
     profiles: ProfileStore | None = None,
+    avatars: AvatarCache | None = None,
 ) -> FastAPI:
     problems = settings.problems()
     if problems:
@@ -100,6 +102,7 @@ def create_app(
     modules = modules if modules is not None else all_modules()
     runner = JobRunner(db, settings, modules, inline=inline_jobs)
     throttle = LoginThrottle()
+    avatars = avatars or AvatarCache(proxy=settings.proxy)
     if access is None and settings.access_on:
         access = AccessVerifier(settings.access_team_domain, settings.access_aud)
     if access is None:
@@ -295,6 +298,19 @@ def create_app(
         img.save(buf, "JPEG", quality=85)
         return Response(buf.getvalue(), media_type="image/jpeg")
 
+    @app.get("/api/avatars/{finding_id}/{n}.jpg")
+    def avatar(finding_id: int, n: int):
+        """A profile picture a finding links to, fetched here and shrunk to a 256 px JPEG (see avatars.py)."""
+        f = db.get_finding(finding_id)
+        urls = (f or {}).get("data", {}).get("avatars") or []
+        if not f or not 0 <= n < len(urls) or not isinstance(urls[n], str):
+            raise HTTPException(404, "No such picture")
+        try:
+            data = avatars.get(urls[n])
+        except AvatarError:
+            raise HTTPException(404, "Couldn't load that picture")
+        return Response(data, media_type="image/jpeg")
+
     @app.get("/api/cases/{case_id}")
     def case_view(case_id: int):
         """Everything the case page draws: findings grouped by module, the link graph, the timeline."""
@@ -354,6 +370,7 @@ def create_app(
             "corroborated_sites": profile.corroborated,
             "corroborated_breaches": profile.corroborated_breaches,
             "pivots": profile.pivots,
+            "timeline": profile.timeline,
         }
         return JSONResponse(
             _jsonable(body),

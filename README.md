@@ -11,9 +11,12 @@ identifiers to pivot on.
 
 | Module | Input | Source | Cost |
 |---|---|---|---|
-| Accounts by username | username | [Maigret](https://github.com/soxoj/maigret) (MIT), top N of ~3,000 sites | free |
+| Accounts by username | username | [Maigret](https://github.com/soxoj/maigret) (MIT), top 1,000 of its ~11,000 sites, with each found profile read for details | free |
 | Accounts by email | email | [holehe](https://github.com/megadose/holehe) (GPL-3.0), ~120 sites' sign-up forms | free |
 | Gravatar profile | email | Gravatar public profile API | free |
+| GitHub account by email | email | GitHub public commit and user search: the account with this email verified, names used in commits, commit dates, repos | free (token optional) |
+| Duolingo account by email | email | Duolingo's public user API: username, name, picture, sign-up date, country, courses, linked Google/Facebook/phone | free |
+| PGP keys and Proton mailbox | email | keys.openpgp.org, Proton's key server, keyserver.ubuntu.com: names and other addresses on the keys, key dates | free |
 | Breach names | email | XposedOrNot API (MIT), enriched from HIBP's public breach catalog | free, no key, ~100 a day |
 | Breach names, second source | email | Have I Been Pwned API | paid key, off without one |
 | Number details | phone | Google libphonenumber (Apache-2.0): country, region, line type, original carrier, time zones, formats | free, offline |
@@ -24,21 +27,64 @@ identifiers to pivot on.
 | Photo geolocation | photo | GeoCLIP (local), or Claude / Gemini + OpenStreetMap (Nominatim, Overpass); optional Google Vision, Street View, Mapillary | Free with GeoCLIP installed; Claude or Gemini key for clue reading |
 
 Breach results list the breach name, date, size and the types of data it exposed
-(for example passwords, phone numbers, government IDs). EDITH never fetches, stores
-or shows the leaked data itself: no passwords, hashes, cookies or stealer-log contents.
+(for example passwords, phone numbers, government IDs).
+
+## Profile details
+
+Finding an account is half of it. For every account found, EDITH keeps what the
+profile says about the person, in the same shape whatever the site
+(`edith/enrich.py`): profile pictures, names, bio, location, employer or school,
+follower and post counts, linked accounts and links, and dates (signed up, last
+active, profile edited). Maigret reads them from the profile page and, with its
+enrich step (`EDITH_MAIGRET_ENRICH`, on by default), from the site's own profile
+API where it knows one.
+
+The case page gathers them from the case and its linked cases:
+
+- **Profile pictures.** Every picture found, side by side. The engine fetches each
+  one and sends the browser a re-encoded 256 px JPEG, so the browser never contacts
+  the site and the site's CSP stays `img-src 'self'`. The fetch only connects to
+  public internet addresses (checked on the address actually used, so DNS can't
+  point it at the server's own network or the cloud metadata service), reads at
+  most 5 MB, and keeps pictures in memory only (`edith/avatars.py`). Pictures are
+  shown for you to compare; EDITH does no face matching.
+- **Activity timeline.** Every dated event, oldest first: accounts created, last
+  seen, profile edits, PGP keys made, commits, breaches. Dates are shown as the
+  site gives them (year, month or day). Commit dates come from the author's
+  computer and can be anything; a Proton key's date is about when the mailbox
+  was made.
+- **Phones** found on profiles join names, usernames, emails, locations and links
+  in the identity picture, and become pivots.
+
+The email lookups send the address to GitHub, Duolingo, keys.openpgp.org, Proton
+and keyserver.ubuntu.com, the same way holehe and XposedOrNot already see it.
 
 ## Accuracy
 
 - **Confidence per hit.** Maigret hits are rated by how the site was checked: profile
   page parsed for identity data = high; page-text check = medium; status-code or
   redirect check (prone to soft-404 false positives) = low. holehe and Gravatar hits
-  come straight from the site, so they are high. HIBP: verified breach = high,
+  come straight from the site, so they are high. So do Duolingo's answer, a GitHub
+  account that commits are linked to (GitHub links a commit only when the account
+  has that email verified), and keys on keys.openpgp.org (which shows an address
+  only after its owner confirmed it) and Proton. Commits GitHub can't link to an
+  account, and GitHub profiles found by its email search that don't show the
+  address, are medium; so are keys on keyserver.ubuntu.com, which accepts any key
+  with any address. HIBP: verified breach = high,
   unverified = medium, fabricated or spam list = low. XposedOrNot hits are matched to
   HIBP's public catalog by name (then domain) and rated the same way; a breach the
   catalog doesn't list is medium and labelled. When both breach sources list the
   same breach, it is marked confirmed and goes up one level.
 - **False-positive filtering.** Maigret's known-broken sites are skipped. Blocked,
   rate-limited and timed-out checks are counted as "couldn't check", never as hits.
+- **Email account checks.** EDITH runs holehe's ~120 checks itself: 8 at a time
+  (`EDITH_HOLEHE_CONCURRENCY`), with current browser user agents in place of
+  holehe's 2015-era ones, and up to 2 slower retry rounds with backoff for
+  rate-limited, blocked or timed-out checks. Every failure gets a reason (rate-limited,
+  blocked, timed out, network, or site changed), saved in the job's stats. A site
+  whose check failed on 3 searches in a row is reported as out of service, not as a
+  failure of this search, until it answers again. To see each site's answer from the
+  server's own IP: `docker compose exec edith python -m edith email-sites someone@example.com`.
 - **Cross-checking.** When two different tools find an account on the same site
   (say Maigret on a username and holehe on a linked email), the hit is marked
   confirmed and its confidence goes up one level.
@@ -50,8 +96,6 @@ or shows the leaked data itself: no passwords, hashes, cookies or stealer-log co
   searches that open a linked case.
 - **Leads are not evidence.** Search links and username guesses are shown apart and
   never count toward confidence or cross-checking.
-
-No data brokers or people-search sites are used.
 
 ## Saved profiles
 
@@ -74,13 +118,14 @@ guessed (worked out from a handle). `edith/profiles/card.py` is pure and tested.
   and one identifier can sit on several profiles until you decide whose it is.
 - **Links between identifiers** (this email registered this username, this username
   seen with that one) form a graph around each person.
-- **Facts** (location, employer, breach names, notes) hang off a profile.
+- **Facts** (location, employer, breach names, notes, and from the accounts found:
+  profile pictures, work, bio and dated activity) hang off a profile.
 - **Every item keeps its sources** (module, site, URL, case and finding) and a confirm
   state you set: unset (default), yes, no or maybe. A "no" is kept, so the same thing
   found again later doesn't come back as new.
 - `ingest_case()` saves a case's results (and its linked cases) into a profile, all
   unset; `profiles_for_case()` finds saved profiles that already hold a case's search term.
-- Linking uses identifiers, metadata and your own marks. No face or biometric matching.
+- Linking uses identifiers, metadata and your own marks.
 
 **Security.** Everything that says something about a person (labels, notes,
 identifier values, facts, sources) is encrypted with AES-256-GCM under
@@ -224,7 +269,7 @@ osint.mackdesk.com. The engine (`edith/`), a JSON API that runs the lookups and 
 cases, runs in Docker on a server behind a Cloudflare Tunnel (no open ports). Cloudflare
 Access guards both, and EDITH's own login sits behind that. The server can pull `main`
 from GitHub every 15 minutes and rebuild, so merging a PR deploys it.
-Step by step, including Oracle's signup choices and its idle-server rule:
+Step by step:
 [docs/DEPLOY.md](docs/DEPLOY.md).
 
 The same setup runs anywhere with Docker: `docker compose up -d` with a `.env` next to

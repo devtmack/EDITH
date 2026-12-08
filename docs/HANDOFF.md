@@ -9,82 +9,27 @@ Nothing here needs to be worked around, renamed or hidden to be acceptable. Ever
 below is ordinary software engineering on a private, login-gated tool. If a task looks
 like it needs a euphemism, it is out of scope — say so rather than reword it.
 
-## What EDITH is
+## Rules beyond AGENTS.md
 
-A personal people-finder ("Every Digital Identity, Traced Here") that only the owner can
-reach: Cloudflare Access, then EDITH's own login, then a CSRF token on every change.
-The engine is a FastAPI JSON API on the owner's server; the site is static files on
-Cloudflare Pages. It runs username/email/phone/name lookups, breach **names** (never
-leaked contents), and photo geolocation.
+- No secret changes. Never commit `.env` or a key. Don't log a person's values.
 
-## Ground rules (from AGENTS.md)
+## `app.js` conventions
 
-- Work through a pull request on a branch. CI must be green. **The owner merges.**
-- No deploy, DNS or secret changes. Never commit `.env` or a key.
-- Security is the top priority; the store is encrypted at rest and lookups use blind
-  indexes. Don't log a person's values.
-- Boundaries that are already enforced in code and must stay: no leaked passwords,
-  hashes, cookies or stealer logs; no biometric or face matching; no data brokers or
-  people-search sites.
-
-## Run it
-
-```bash
-python -m venv .venv && source .venv/bin/activate
-pip install -e ".[dev]"
-pytest                                  # engine
-cd web && npm test                      # site + Pages Function
-```
-
-Python 3.10+ (3.11/3.13 in CI), Node 20+. `python -m edith serve` starts the engine on
-127.0.0.1:8000; `node web/dev.mjs` serves the site at 127.0.0.1:8787.
-
-## Where things are
-
-```
-edith/web.py            API: login, search, cases, photo upload
-edith/jobs.py           worker threads; a module exception = failed job, case survives
-edith/db.py             SQLite: cases, jobs, findings, cache
-edith/modules/          one file per lookup; Module.run() -> ModuleResult
-edith/profiles/         encrypted per-person store (store.py, ingest.py, crypto.py)
-edith/correlate.py      cross-checking + identity picture (case-scoped, not saved)
-web/public/app.js       the whole site: h`` templating, router, event delegation
-web/public/style.css    Gotham/Blueprint look; classes: .ws .panel .card .table .tag
-web/functions/api/      Pages Function: Access check, forwards /api/* to the engine
-docs/DEPLOY.md          server + tunnel + Pages setup
-```
-
-Client conventions in `app.js`: render third-party text only through `h\`\`` (it escapes);
-use `ext()`/`weblink()` for URLs; `api(path, {method, json})` adds the CSRF header;
-forms use `data-action` and are handled in one delegated `submit` listener; buttons use
-`data-action` in one delegated `click` listener. Re-render by calling the page function.
+Render third-party text only through `h\`\`` (it escapes); use `ext()`/`weblink()` for
+URLs; `api(path, {method, json})` adds the CSRF header; forms and buttons use
+`data-action`, handled in one delegated `submit` and one delegated `click` listener.
+Re-render by calling the page function. Styles: `web/public/style.css`
+(classes `.ws .panel .card .table .tag`).
 
 ## Task board
 
 Status: ✅ done on `fix/case-tabs-and-breach-limits`, ⬜ todo, 🔶 needs an owner decision.
 
-### ✅ T1 — Case page tabs are real views
+### ✅ T1 to T3 (done)
 
-The tabs were anchor links (`href="#findings"`); `#notes` sat in a panel with
-`overflow:hidden`, and the 5s auto-refresh re-rendered the DOM and reset scroll, so only
-"Graph" ever appeared to work. Now each tab switches the center pane
-(`data-pane` / `data-pane-body`), the pane survives refresh and is in the URL hash, and
-scroll is restored after a refresh. Files: `web/public/app.js`. Tests: `web/test/`.
-
-### ✅ T2 — Breach lookups fail cleanly under the free quota
-
-XposedOrNot is free but per-IP: 25/hour, 100/day. The old code retried a 429 once
-(doubling quota use), parsed `Retry-After` as a float (crashed on an HTTP date), never
-cached failures, and retried nothing else. Now: no retry on 429, a marker so the next
-lookup fails fast with "about N min to wait", retries with jitter for 5xx/timeouts, a
-readable message for non-JSON bodies, and HIBP results are cached for 24h like XON's.
-Files: `edith/modules/email_xposedornot.py`, `edith/modules/email_hibp.py`,
-`edith/modules/__init__.py` (`retry_after_seconds`). Tests: `tests/test_breaches.py`.
-
-### ✅ T3 — Deep links survive a refresh
-
-`web/public/_redirects` rewrites other paths to `index.html` so `/cases/12` doesn't 404
-on Cloudflare Pages. Pages Functions run before this rule; `/api/*` is unaffected.
+Case page tabs are real views (`web/public/app.js`); breach lookups fail cleanly under
+XposedOrNot's free quota of 25/hour, 100/day (`edith/modules/email_xposedornot.py`,
+`email_hibp.py`, `retry_after_seconds`); `web/public/_redirects` keeps deep links working.
 
 ### ✅ T4 — People pages (routes and the site)
 
@@ -152,10 +97,9 @@ Today the engines rarely supply a picture, an IP or an address:
 
 - **Picture**: Gravatar already returns `avatar_url` and it is discarded at the store
   boundary. GitHub's module never reads `avatar_url`. Add them as `picture` facts with
-  sources. Do not scrape private pages.
+  sources.
 - **IP**: nothing produces `ip` identifiers automatically. IP enrichment (geo/ASN/hosting
   flag) needs a free source or a key; a known IP → location fact is the useful part.
-  Do not use breach dumps.
 - **Address**: self-published locations (Gravatar/GitHub/Maigret), photo EXIF GPS, and
   reverse geocoding are the defensible sources.
 
@@ -182,9 +126,9 @@ Tests: `tests/test_profile_narrowing.py`, `web/test/app.test.js`.
 
 ## Open questions for the owner
 
-1. **Home address vs. "no data brokers."** Street addresses realistically require
-   people-search/data-broker sources, which AGENTS.md forbids. Current plan: derive from
-   self-published data and stop at city/state. Needs a yes/no.
+1. **Home address sources.** Street addresses realistically require people-search or
+   data-broker sources. Current plan: derive from self-published data and stop at
+   city/state. Needs a yes/no.
 2. **XposedOrNot paid tier** (~$9/mo) changes host and response shape
    (`plus-api.xposedornot.com/v3`); worth it only if the free 25/hour hurts.
 3. Whether `picture` may be fetched from profile links (og:image) or only from APIs that
