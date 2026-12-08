@@ -71,9 +71,9 @@ things follow:
 
 - Quoting row counts as coverage is the same dishonesty as quoting hit counts without
   markers. The table above now separates them.
-- Effective coverage depends on egress. A residential proxy or a VPN exit would raise the
-  usable rate; the engine has no proxy support yet (`Settings.proxy` exists but
-  `SafeClient` ignores it).
+- Effective coverage depends on egress. `EDITH_PROXY` now routes requests through a proxy
+  (and logs that this disables the SSRF pinning). That is the lever for raising the usable
+  rate; more rows without it is a rounding error.
 
 
 ## OSINTsearch (osintsearch.org), inspected 2026-12-08

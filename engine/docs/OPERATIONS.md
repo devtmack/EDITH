@@ -230,3 +230,24 @@ What to expect:
 - **Runs are slow by design.** The engine's defaults here are the full 1,000-site sweep and
   the 121 registration checks. Use depth 1 from the UI and expect a minute; results are
   cached per source for an hour.
+
+
+## Egress, and why it decides email-check coverage
+
+Measured: of 121 registration checks, **57 were refused by the site** from a home IP. A
+datacenter IP (the server) will be worse, and a refused check is indistinguishable from
+"not registered" unless it is counted as `unknown`.
+
+`EDITH_PROXY` now routes every outbound request through a proxy:
+
+```bash
+EDITH_PROXY=socks5://user:pass@host:1080   # needs httpx[socks]
+```
+
+Two things to know before using it:
+
+- **It disables the SSRF address pinning.** A proxy resolves and connects on our behalf, so
+  the check-at-connect guarantee no longer applies; the proxy's egress policy is what you
+  get. The engine logs a warning at startup saying exactly that.
+- Coverage, not correctness, is what it buys. Use a proxy whose egress you control and
+  whose provider permits this kind of traffic.
