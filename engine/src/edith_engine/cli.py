@@ -18,6 +18,7 @@ from .seeds import detect
 from .runner import RunConfig, Runner
 from .sources.github import GitHubEmailSource, GitHubUsernameSource
 from .sources.github_name import GitHubNameSource
+from .sources.holehe import HoleheSource
 from .sources.leads import EmailLeadsSource, NameLeadsSource
 from .sources.maigret import MaigretSource
 from .sources.gravatar import GravatarSource
@@ -65,6 +66,7 @@ def default_sources():
         WebsiteSource(),
         NameLeadsSource(),
         EmailLeadsSource(),
+        HoleheSource(),
         MaigretSource(),
     ]
 
@@ -118,6 +120,7 @@ def render(store, report) -> str:
 
 async def main_async(args: argparse.Namespace) -> int:
     if args.deep:
+        # "Everything": the wide username sweep. Registration checks are already on.
         os.environ["EDITH_MAIGRET"] = "1"
     seed = detect(args.query)
     store = SqliteStore(args.db)
@@ -149,7 +152,7 @@ def main() -> int:
     parser.add_argument("--threshold", type=float, default=0.55, help="min score to expand")
     parser.add_argument("--db", default=":memory:")
     parser.add_argument("--fresh", action="store_true", help="ignore cached source results")
-    parser.add_argument("--deep", action="store_true", help="also run the slow Maigret sweep")
+    parser.add_argument("--deep", action="store_true", help="also run the slow Maigret username sweep")
     parser.add_argument("--yes", action="store_true", help="(reserved) confirm as you go")
     return asyncio.run(main_async(parser.parse_args()))
 

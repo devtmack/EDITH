@@ -69,6 +69,12 @@ def profile_claims(ctx: SourceContext, account: Entity, user: dict) -> None:
     if avatar:
         entity_claim(Predicate.HAS_AVATAR, Kind.AVATAR, avatar, "GitHub avatar")
 
+    # The public profile email is one of the few open paths from a handle to an
+    # address, and the account owner chose to publish it.
+    public_email = (user.get("email") or "").strip()
+    if public_email:
+        entity_claim(Predicate.HAS_EMAIL, Kind.EMAIL, public_email, "GitHub profile public email")
+
     twitter = (user.get("twitter_username") or "").strip()
     if twitter:
         entity_claim(
