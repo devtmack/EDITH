@@ -26,7 +26,15 @@ from ..model import Basis, Entity, Kind, Match, Predicate
 from ..sources.base import Cost, RateLimit, Source, SourceContext, SourceMeta, SourceResult
 from .maigret_scoring import Evidence, classify, judge
 
-DEFAULT_TOP = 50  # breadth vs latency: 50 sites is a few seconds, 1000 is minutes
+DEFAULT_TOP = 1000  # the whole ranked catalog; a deep run is minutes, by design
+
+
+def _top(env: dict | None = None) -> int:
+    raw = str((env or {}).get("EDITH_MAIGRET_TOP") or "").strip()
+    try:
+        return max(1, int(raw)) if raw else DEFAULT_TOP
+    except ValueError:
+        return DEFAULT_TOP
 
 
 @dataclass(frozen=True)
@@ -157,9 +165,13 @@ class MaigretSource(Source):
         citation="https://github.com/soxoj/maigret",
     )
 
-    def __init__(self, backend: Backend | None = None, *, top: int = DEFAULT_TOP) -> None:
+    def __init__(self, backend: Backend | None = None, *, top: int | None = None) -> None:
         self.backend = backend or LibraryBackend()
-        self.top = top
+        self.top = top if top is not None else DEFAULT_TOP
+
+    def top_for(self, env) -> int:
+        """EDITH_MAIGRET_TOP wins, so a quick run does not need a code change."""
+        return self.top if self.top != DEFAULT_TOP else _top(env)
 
     def enabled(self, env) -> tuple[bool, str]:
         available = getattr(self.backend, "available", None)
@@ -172,7 +184,7 @@ class MaigretSource(Source):
 
     async def run(self, subject: Entity, ctx: SourceContext) -> SourceResult:
         try:
-            hits = await self.backend.search(subject.value, self.top)
+            hits = await self.backend.search(subject.value, self.top_for(ctx.secrets))
         except Unavailable as exc:
             return ctx.result(complete=False, stats={"reason": str(exc)})
         except Exception as exc:  # a library failure must not look like "no accounts"

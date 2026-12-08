@@ -20,20 +20,39 @@ Keep the shape of each line exactly: `- D<n> — <title> — <state> — <who> �
 ### C6 — mirror and canonical-platform taxonomy · ~1h · research, no repo
 
 Maigret lists mirrors and monitoring front-ends as their own sites (`nitter.net`,
-`dumpor.com`, `gramho.com`, `api.memory.lol`). An account found there is published under the
-mirror's domain, which invents a platform that does not exist. Read
-`engine/src/edith_engine/sources/maigret.py` and the Maigret site list, then produce
-`engine/docs/research/C6-mirrors.md`: a table of domain → canonical platform (or "standalone"),
-covering the top ~100 ranked sites, with a one-line justification each. Research only; the lead
-decides how to apply it.
+`dumpor.com`, `gramho.com`, `api.memory.lol`). Produce `engine/docs/research/C6-mirrors.md`:
+domain → canonical platform (or "standalone") for the top ~100 ranked sites, one line of
+justification each. Research only.
 
-## CLAIMED
+### E1 / E2 / E3 — email registration checks, 20 each · ~2h each · code
 
-(none)
+Add 20 verified rows to `CATALOG` in `engine/src/edith_engine/sources/email_checks.py`.
+E1 takes sites A–F, E2 G–O, E3 P–Z; claim only your slice so two agents cannot collide.
 
-## DONE — awaiting lead review
+A row is data, not code:
 
-(none)
+```python
+EmailCheck(
+    name="Acme", domain="acme.com", method="register",
+    url="https://acme.com/api/account/exists", verb="POST",
+    json_body={"email": "{email}"},
+    exists_if=("already registered",), absent_if=("create your account",),
+)
+```
+
+Rules, because a wrong row is worse than no row:
+
+- **Verify before committing.** Probe once with an address you know is registered and once
+  with a random nonexistent one. Both must classify correctly; put the observed strings and
+  status codes in your report.
+- **Both markers or none.** `exists_if` must be a string only the registered answer
+  contains, `absent_if` only the unregistered one. One-sided rows are scored lower and must
+  be marked in `note`.
+- `method="password_recovery"` only when the register flow tells you nothing, and say so:
+  those can mail the account owner.
+- Prefer JSON APIs over HTML; if you must match HTML, use a marker unique to the profile,
+  never a generic word like "email" or "sign in".
+- 20 rows per PR. Tests are not needed for rows (the framework is tested), but run the suite.
 
 ## Conventions, in one screen
 
