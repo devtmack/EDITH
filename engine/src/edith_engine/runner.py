@@ -57,6 +57,7 @@ class RunReport:
     incomplete: list[str] = field(default_factory=list)  # "couldn't check", not "not found"
     entity_ids: list[str] = field(default_factory=list)  # what this run discovered
     claim_ids: list[str] = field(default_factory=list)
+    suggestions: list[dict[str, str]] = field(default_factory=list)  # next searches, not evidence
 
     def as_dict(self) -> dict[str, object]:
         return asdict(self)
@@ -172,7 +173,7 @@ class Runner:
                         result = SourceResult(
                             entities=[Entity.model_validate(x) for x in cached.get("entities", [])],
                             claims=[Claim.model_validate(x) for x in cached.get("claims", [])],
-                            stats={"cached": True},
+                            stats=dict(cached.get("stats") or {}),
                         )
                     else:
                         try:
@@ -190,9 +191,14 @@ class Runner:
                                 {
                                     "entities": [e.model_dump(mode="json") for e in result.entities],
                                     "claims": [c.model_dump(mode="json") for c in result.claims],
+                                    "stats": result.stats,
                                 },
                                 source.meta.cache_ttl,
                             )
+
+                    for suggestion in result.stats.get("suggestions") or []:
+                        if isinstance(suggestion, dict) and suggestion not in report.suggestions:
+                            report.suggestions.append(suggestion)
 
                     # A source that was blocked or rate-limited must never look
                     # like a source that found nothing.

@@ -249,3 +249,17 @@ async def test_fresh_run_bypasses_the_cache():
     await runner(store, [Counting2()], use_cache=False).run(seed)
     assert Counting2.calls == 2
     store.close()
+
+
+async def test_a_name_seed_yields_suggestions_and_no_claims():
+    from edith_engine.sources.leads import NameLeadsSource
+
+    store = SqliteStore(":memory:")
+    report = await runner(store, [NameLeadsSource()]).run(Entity(kind=Kind.NAME, value="John Doe"))
+
+    assert report.status == "complete"
+    assert report.claims == 0, "a guessed handle is not evidence"
+    handles = [s["value"] for s in report.suggestions]
+    assert "johndoe" in handles
+    assert all(s["kind"] == "username" for s in report.suggestions)
+    store.close()

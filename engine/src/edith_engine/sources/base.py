@@ -47,7 +47,7 @@ class SourceMeta:
     label: str
     accepts: frozenset[Kind]
     produces: frozenset[Kind]
-    basis: Basis = Basis.THIRD_PARTY
+    basis: Basis | None = Basis.THIRD_PARTY  # None for sources that assert nothing
     cost: Cost = Cost.FREE
     rate: RateLimit = RateLimit()
     reliability: float = 1.0
@@ -247,7 +247,7 @@ class SourceContext:
                 subject_id=subject_id,
                 predicate=predicate,
                 object_id=target.id,
-                basis=basis or self.meta.basis,
+                basis=basis or self.meta.basis or Basis.INFERRED,
                 match=match or Match.EXACT,
                 source=source,
                 raw=raw,
@@ -257,7 +257,7 @@ class SourceContext:
                 subject_id=subject_id,
                 predicate=predicate,
                 value=target,
-                basis=basis or self.meta.basis,
+                basis=basis or self.meta.basis or Basis.INFERRED,
                 match=match or Match.EXACT,
                 source=source,
                 raw=raw,
@@ -316,7 +316,7 @@ def describe(sources: Iterable[Source], env: Mapping[str, str] | None = None) ->
             "accepts": sorted(k.value for k in s.meta.accepts),
             "produces": sorted(k.value for k in s.meta.produces),
             "cost": s.meta.cost.value,
-            "basis": s.meta.basis.value,
+            "basis": s.meta.basis.value if s.meta.basis else None,
             "requires": list(s.meta.requires),
             "on": ok,
             "reason": reason,

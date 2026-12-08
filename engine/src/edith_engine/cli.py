@@ -17,6 +17,7 @@ from .profiles import build_profile
 from .seeds import detect
 from .runner import RunConfig, Runner
 from .sources.github import GitHubEmailSource, GitHubUsernameSource
+from .sources.leads import NameLeadsSource
 from .sources.gravatar import GravatarSource
 from .sources.phonenumber import PhoneNumberSource
 from .sources.username_sweep import (
@@ -49,6 +50,7 @@ def default_sources():
         DockerHubSource(),
         XposedOrNotSource(),
         WebsiteSource(),
+        NameLeadsSource(),
     ]
 
 
@@ -70,6 +72,11 @@ def render(store, report) -> str:
     for field in ("name", "picture", "location", "employer", "school"):
         item = card[field]
         lines.append(f"  {field:<9} {item.value}  ({item.score:.2f}, {item.label})" if item else f"  {field:<9} -")
+
+    if report.suggestions:
+        lines.append("\n-- suggested next searches (not evidence) --")
+        for s in report.suggestions[:12]:
+            lines.append(f"  {s.get('kind')}: {s.get('value')}  ({s.get('reason', '')})")
 
     entities = {e.id: e for e in store.all_entities()}
     for entity in entities.values():

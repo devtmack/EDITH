@@ -32,6 +32,8 @@ a fact.
   produces "couldn't check" noise.
 - **Retries** — transient statuses (429/5xx) retry centrally with backoff and honour
   `Retry-After`, charged against the request budget; a source never has to remember.
+- **Suggestions** — a name seed yields plausible handles (`johndoe`, `john.doe`, `jdoe`) as
+  *leads* the UI can offer as one-click searches. They never become claims.
 - **Background runs** — `background: true` returns a `run_id` at once; poll
   `GET /api/runs/{id}`. A restart marks interrupted runs `error` instead of leaving them
   "running" forever.

@@ -51,7 +51,11 @@ Three rules keep this honest:
 
 - **Sources are dumb.** One subject in, claims out. No graph, no storage, no recursion. A
   source is testable with a fake transport and nothing else.
-- **Confidence is computed centrally.** No source is allowed to declare its own output
+- **Leads are not evidence.** A guessed handle from a name, or a search link, is offered to
+the analyst and never entered as a claim. The run report carries `suggestions` separately
+from `entities`/`edges`, so the two can't be confused downstream.
+
+**Confidence is computed centrally.** No source is allowed to declare its own output
   "high". It declares a *basis* (did the platform say it, did the subject say it, did a
   third party index say it, or did we infer it) and the engine combines.
 - **Expansion is planned centrally.** What to search next is a scheduling decision, not a
