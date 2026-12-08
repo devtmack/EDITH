@@ -43,6 +43,7 @@ class Hit:
     has_absence_markers: bool = False
     platform: str = ""  # the site's own domain, not whatever URL it probed
     data: dict = field(default_factory=dict)
+    links: list[str] = field(default_factory=list)  # profile links the page published
 
 
 class Backend(Protocol):
@@ -119,6 +120,7 @@ class LibraryBackend:
                     has_presence_markers=bool(getattr(site, "presense_strs", None)),
                     has_absence_markers=bool(getattr(site, "absence_strs", None)),
                     data=dict(_field(result, "ids_data") or {}),
+                    links=[str(x) for x in (_field(result, "ids_links") or []) if isinstance(x, str)],
                 )
             )
         return hits
@@ -230,6 +232,27 @@ class MaigretSource(Source):
             if value:
                 ctx.claim(account, Predicate.HAS_BIO, value[:2000], basis=Basis.SELF, url=hit.url)
                 break
+        # A parsed profile sometimes carries the address outright: the fastest
+        # handle -> email there is, when a site publishes one.
+        for key in ("email", "email_address", "contact_email"):
+            value = str(data.get(key) or "").strip()
+            if "@" in value and "." in value.rsplit("@", 1)[-1]:
+                try:
+                    ctx.claim(account, Predicate.HAS_EMAIL, ctx.entity(Kind.EMAIL, value),
+                              basis=Basis.SELF, match=Match.EXACT, url=hit.url,
+                              raw=f"{hit.site} profile email")
+                except ValueError:
+                    pass
+                break
+
+        # Links out of the profile are where a personal site (and its mailto) is found.
+        for link in hit.links[:5]:
+            try:
+                ctx.claim(account, Predicate.HAS_URL, ctx.entity(Kind.URL, link),
+                          basis=Basis.SELF, url=hit.url, raw=f"{hit.site} profile link")
+            except ValueError:
+                continue
+
         avatar = str(data.get("avatar") or data.get("image") or "").strip()
         if avatar:
             try:

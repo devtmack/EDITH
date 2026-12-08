@@ -105,3 +105,16 @@ def test_the_sweep_is_opt_in_even_when_installed():
     ok, reason = source.enabled({})
     assert ok is False and "EDITH_MAIGRET" in reason
     assert source.enabled({"EDITH_MAIGRET": "1"}) == (True, "")
+
+
+async def test_a_profile_email_and_links_become_claims():
+    source = MaigretSource(backend=FakeBackend([
+        hit(data={"email": "foo@example.com"}, links=["https://foo.example/about"]),
+    ]))
+    result = await source.run(Entity(kind=Kind.USERNAME, value="foo"), ctx_for(source))
+
+    account = next(e for e in result.entities if e.kind is Kind.ACCOUNT)
+    claims = [c for c in result.claims if c.subject_id == account.id]
+    email = next(c for c in claims if c.predicate is Predicate.HAS_EMAIL)
+    assert email.basis is Basis.SELF and email.match is Match.EXACT
+    assert any(c.predicate is Predicate.HAS_URL for c in claims), "the site link is how mailto is found"

@@ -92,6 +92,40 @@ def profile_claims(ctx: SourceContext, account: Entity, user: dict) -> None:
     )
 
 
+def commit_emails(ctx: SourceContext, account: Entity, events: object) -> int:
+    """Author addresses from the account's recent public push events.
+
+    These are the addresses someone typed into git config, so they are self-published
+    (`Basis.SELF`) and `Match.EXACT`. GitHub's noreply relays are skipped: they identify
+    the account but are not an address anyone can be reached at.
+    """
+    if not isinstance(events, list):
+        return 0
+    found = 0
+    seen: set[str] = set()
+    for event in events:
+        if not isinstance(event, dict) or event.get("type") != "PushEvent":
+            continue
+        commits = (event.get("payload") or {}).get("commits") or []
+        for commit in commits:
+            email = str(((commit or {}).get("author") or {}).get("email") or "").strip()
+            if not email or email in seen or email.casefold().endswith("@users.noreply.github.com"):
+                continue
+            seen.add(email)
+            try:
+                target = ctx.entity(Kind.EMAIL, email)
+            except ValueError:
+                continue
+            ctx.claim(
+                account, Predicate.HAS_EMAIL, target,
+                basis=Basis.SELF, match=Match.EXACT,
+                url=f"https://github.com/{account.value.split(':', 1)[-1]}",
+                raw=f"commit author email on {account.value.split(':', 1)[-1]}",
+            )
+            found += 1
+    return found
+
+
 class GitHubEmailSource(Source):
     """[GitHub] Accounts that have committed with this email address."""
 
@@ -196,5 +230,14 @@ class GitHubUsernameSource(Source):
             url=f"https://github.com/{subject.value}",
             raw="an account with this handle exists (existence, not identity)",
         )
-        profile_claims(ctx, account, response.json())
-        return ctx.result(stats={"found": True})
+        user = response.json()
+        profile_claims(ctx, account, user)
+
+        # The fastest handle -> email path there is: two API calls, public data.
+        login = subject.value
+        events = await ctx.fetch(
+            f"{API}/users/{quote(login)}/events/public?per_page=100", headers=headers(ctx)
+        )
+        commits = commit_emails(ctx, account, events.json()) if events.status_code == 200 else 0
+
+        return ctx.result(stats={"found": True, "commit_emails": commits})
