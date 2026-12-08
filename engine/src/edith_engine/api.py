@@ -7,8 +7,11 @@ contains no logic of its own that a test would want to reach past.
 
 from __future__ import annotations
 
+import asyncio
 import hmac
 import os
+import uuid
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
@@ -29,6 +32,7 @@ class RunRequest(BaseModel):
     budget: int = 500
     threshold: float = 0.55
     fresh: bool = False  # bypass the source cache
+    background: bool = False  # return at once; poll GET /api/runs/{id}
 
 
 class ConfirmRequest(BaseModel):
@@ -85,8 +89,17 @@ def _entity_json(entity) -> dict[str, object]:
 
 
 def create_app(store: Store, sources: list[Source], *, http=None, region: str = "US") -> FastAPI:
-    app = FastAPI(title="EDITH engine", docs_url=None, redoc_url=None, openapi_url=None)
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        store.fail_stale_runs()  # a restart cannot leave a run "running" forever
+        yield
+
+    app = FastAPI(
+        title="EDITH engine", docs_url=None, redoc_url=None, openapi_url=None,
+        lifespan=lifespan,
+    )
     app.state.store = store
+    app.state.tasks = set()
 
     @app.middleware("http")
     async def require_token(request: Request, call_next):
@@ -108,18 +121,23 @@ def create_app(store: Store, sources: list[Source], *, http=None, region: str = 
             seed = detect(body.query, kind=body.kind, region=region)
         except (ValueError, KeyError) as exc:
             raise HTTPException(400, f"cannot use that as a seed: {exc}") from None
-        runner = Runner(
-            store,
-            sources,
-            http=http,
-            config=RunConfig(
-                max_depth=body.depth,
-                max_requests=body.budget,
-                min_expand_score=body.threshold,
-                use_cache=not body.fresh,
-            ),
-            region=region,
+        run_config = RunConfig(
+            max_depth=body.depth,
+            max_requests=body.budget,
+            min_expand_score=body.threshold,
+            use_cache=not body.fresh,
         )
+        runner = Runner(store, sources, http=http, config=run_config, region=region)
+
+        if body.background:
+            run_id = uuid.uuid4().hex[:12]
+            # Start the row before returning, so a poll straight away finds it.
+            store.start_run(run_id, seed.id, run_config.__dict__)
+            task = asyncio.create_task(runner.run(seed, run_id=run_id, started=True))
+            app.state.tasks.add(task)
+            task.add_done_callback(app.state.tasks.discard)
+            return {"run_id": run_id, "status": "running", "seed_id": seed.id}
+
         report: RunReport = await runner.run(seed)
         body = report.as_dict()
         # Only what this run turned up, so an enricher can materialise exactly

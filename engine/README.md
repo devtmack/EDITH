@@ -29,6 +29,9 @@ a fact.
   Hacker News and npm. All JSON-API platforms, no scraping.
 - **Retries** — transient statuses (429/5xx) retry centrally with backoff and honour
   `Retry-After`, charged against the request budget; a source never has to remember.
+- **Background runs** — `background: true` returns a `run_id` at once; poll
+  `GET /api/runs/{id}`. A restart marks interrupted runs `error` instead of leaving them
+  "running" forever.
 - **Caching** — source results are cached per (source, kind, value) with a TTL, so a
   re-run does not burn XposedOrNot's 25/hour or GitHub's 10 searches/minute. `fresh: true`
   (or `--fresh`) bypasses it.

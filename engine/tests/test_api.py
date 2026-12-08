@@ -1,3 +1,5 @@
+import time
+
 import httpx
 import pytest
 from fastapi.testclient import TestClient
@@ -139,3 +141,26 @@ def test_edges_explain_why_they_are_believed(client):
     edge = client.get("/api/graph").json()["edges"][0]
     assert edge["basis"] == "platform_observed"
     assert edge["match"] == "exact"
+
+
+def test_background_run_returns_at_once_and_completes(client):
+    started = client.post("/api/runs", json={"query": "a@b.co", "background": True}).json()
+    assert started["status"] == "running"
+
+    for _ in range(100):
+        run = client.get(f"/api/runs/{started['run_id']}").json()
+        if run["status"] != "running":
+            break
+        time.sleep(0.02)
+    assert run["status"] == "complete"
+    assert run["report"]["claims"] == 1
+
+
+def test_a_restart_does_not_leave_a_run_running_forever():
+    store = SqliteStore(":memory:")
+    store.start_run("orphan", "seed", {})
+    app = create_app(store, [EmailToUsername()])
+    with TestClient(app):
+        pass  # startup reconciles
+    assert store.get_run("orphan")["status"] == "error"
+    store.close()

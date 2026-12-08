@@ -291,6 +291,17 @@ class SqliteStore(Store):
             )
             self._db.commit()
 
+    def fail_stale_runs(self) -> int:
+        """Mark runs left 'running' by a previous process. One engine, one process."""
+        with self._lock:
+            cursor = self._db.execute(
+                "UPDATE runs SET status='error', reason='interrupted by a restart',"
+                " finished_at=? WHERE status='running'",
+                (_now().isoformat(),),
+            )
+            self._db.commit()
+        return cursor.rowcount
+
     def get_run(self, run_id: str) -> dict[str, object] | None:
         with self._lock:
             row = self._db.execute("SELECT * FROM runs WHERE id = ?", (run_id,)).fetchone()

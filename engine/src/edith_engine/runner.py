@@ -100,10 +100,13 @@ class Runner:
         claims = self.store.claims_for(entity_id) + self.store.claims_about(entity_id)
         return any(c.status is Status.YES for c in claims)
 
-    async def run(self, seed: Entity) -> RunReport:
-        run_id = uuid.uuid4().hex[:12]
+    async def run(
+        self, seed: Entity, *, run_id: str | None = None, started: bool = False
+    ) -> RunReport:
+        run_id = run_id or uuid.uuid4().hex[:12]
         seed = self.store.put_entity(seed)
-        self.store.start_run(run_id, seed.id, asdict(self.config))
+        if not started:
+            self.store.start_run(run_id, seed.id, asdict(self.config))
         budget = Budget(self.config.max_requests)
         sources = self._enabled_sources()
         started = self._clock()
