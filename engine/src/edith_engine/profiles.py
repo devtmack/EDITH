@@ -18,6 +18,7 @@ import uuid
 from dataclasses import dataclass, field
 
 from .model import Basis, Claim, Entity, Kind, Match, Predicate, SourceRef, Status, assess
+from .model.confidence import WEIGHTS
 from .store.base import Store
 
 IDENTITY_PREDICATES = frozenset(
@@ -71,6 +72,7 @@ class Item:
     score: float
     label: str
     status: str
+    basis: str = ""  # strongest kind of evidence behind it
     sources: list[str] = field(default_factory=list)
     evidence: int = 0
     entity_id: str = ""
@@ -78,7 +80,8 @@ class Item:
     def as_dict(self) -> dict[str, object]:
         return {
             "value": self.value, "kind": self.kind, "score": self.score,
-            "label": self.label, "status": self.status, "sources": self.sources,
+            "label": self.label, "status": self.status, "basis": self.basis,
+            "sources": self.sources,
             "evidence": self.evidence, "entity_id": self.entity_id,
         }
 
@@ -201,6 +204,7 @@ def build_profile(store: Store, anchor_id: str, *, min_link: float = 0.6) -> Pro
             score=assessment.score,
             label=assessment.label,
             status=_status(claims),
+            basis=max(claims, key=lambda c: WEIGHTS[c.basis]).basis.value,
             sources=sorted({c.source.id for c in claims}),
             evidence=sum(c.observations for c in claims),
             entity_id=entity_id,
@@ -224,7 +228,8 @@ def _resolve_pin(locations: list[Item]) -> Item | None:
     chosen = live[0]
     return Item(
         value=normalize_place(chosen.value), kind=chosen.kind, score=chosen.score,
-        label=chosen.label, status=chosen.status, sources=list(chosen.sources),
+        label=chosen.label, status=chosen.status, basis=chosen.basis,
+        sources=list(chosen.sources),
         evidence=chosen.evidence, entity_id=chosen.entity_id,
     )
 

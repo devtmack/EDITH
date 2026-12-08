@@ -73,7 +73,18 @@ export PYTHONPATH="$PWD/src:$PWD/.pydeps"
 "$HOME/.local/bin/python3.12" -m pytest
 ```
 
-Serve the API (for the Flowsint enrichers):
+In Docker (the way it runs on the server):
+
+```bash
+EDITH_ENGINE_TOKEN=$(openssl rand -hex 32) \
+  docker compose -f docker-compose.engine.yml up -d
+```
+
+The image installs the package, runs as a non-root user, healthchecks `/healthz`, keeps the
+database on a named volume, and **publishes no ports** — the Flowsint API reaches it on a
+private compose network as `http://edith-engine:8100`.
+
+Serve the API directly (for the Flowsint enrichers):
 
 ```bash
 "$HOME/.local/bin/python3.12" -m edith_engine.serve --db data/edith.db --port 8100

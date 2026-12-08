@@ -132,3 +132,10 @@ def test_engine_token_is_enforced_only_when_set(monkeypatch):
         assert c.get("/api/sources", headers={"authorization": "Bearer wrong"}).status_code == 401
         assert c.get("/api/sources", headers={"authorization": "Bearer s3cret"}).status_code == 200
     store.close()
+
+
+def test_edges_explain_why_they_are_believed(client):
+    client.post("/api/runs", json={"query": "a@b.co"})
+    edge = client.get("/api/graph").json()["edges"][0]
+    assert edge["basis"] == "platform_observed"
+    assert edge["match"] == "exact"

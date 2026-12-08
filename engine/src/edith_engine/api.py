@@ -64,6 +64,8 @@ def _edge_json(store: Store, claim) -> dict[str, object]:
         "value": claim.value,
         "score": assessment.score,
         "label": assessment.label,
+        "basis": claim.basis.value,
+        "match": claim.match.value,
         "status": claim.status.value,
         "source": claim.source.id,
         "url": claim.source.url,

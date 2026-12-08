@@ -178,3 +178,9 @@ def test_a_shared_handle_is_a_candidate_not_an_identity(store):
     store.set_status(gh_link.id, Status.YES)
     profile = build_profile(store, seed.id)
     assert [n.value for n in profile.names] == ["John Smith"], "a human yes promotes the candidate"
+
+
+def test_profile_items_say_what_kind_of_evidence_they_rest_on(store, graph):
+    profile = build_profile(store, graph["email"].id)
+    assert profile.names[0].basis == "self_published"
+    assert profile.as_dict()["names"][0]["basis"] == "self_published"

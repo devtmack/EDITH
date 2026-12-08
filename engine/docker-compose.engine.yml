@@ -1,0 +1,37 @@
+# The engine service on its own. Merge this into the Flowsint compose stack as
+# `edith-engine` (Flowsint's API reaches it at http://edith-engine:8100), or run it
+# alone for a local engine.
+#
+#   EDITH_ENGINE_TOKEN=$(openssl rand -hex 32) docker compose -f docker-compose.engine.yml up -d
+#
+# Nothing is published to the host: the engine must not be reachable from the LAN,
+# let alone the internet.
+services:
+  edith-engine:
+    build: .
+    image: edith-engine:local
+    restart: unless-stopped
+    environment:
+      EDITH_DB_PATH: /data/edith.db
+      EDITH_ENGINE_TOKEN: ${EDITH_ENGINE_TOKEN:-}
+      EDITH_CONTACT: ${EDITH_CONTACT:-}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+    volumes:
+      - engine-data:/data
+    networks:
+      - edith
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8100/healthz', timeout=4).status == 200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  engine-data:
+
+networks:
+  edith:
+    # Attach the Flowsint API to this network in its compose file:
+    #   networks: [edith]
+    #   external: false
+    driver: bridge
