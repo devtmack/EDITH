@@ -113,7 +113,8 @@ guessed (worked out from a handle). `edith/profiles/card.py` is pure and tested.
   and one identifier can sit on several profiles until you decide whose it is.
 - **Links between identifiers** (this email registered this username, this username
   seen with that one) form a graph around each person.
-- **Facts** (location, employer, breach names, notes) hang off a profile.
+- **Facts** (location, employer, breach names, notes, and from the accounts found:
+  profile pictures, work, bio and dated activity) hang off a profile.
 - **Every item keeps its sources** (module, site, URL, case and finding) and a confirm
   state you set: unset (default), yes, no or maybe. A "no" is kept, so the same thing
   found again later doesn't come back as new.
