@@ -51,3 +51,26 @@ That means a broker gets you a plausible email for *a* John Doe near a city. It 
 give you the email of `@johndoe` unless the profile already narrowed the name and place.
 The honest comparison is that IntelBase's advantage on username→email is the stolen
 corpus, not the broker.
+
+
+## Measured live coverage (2026-12-08, home IP)
+
+The check count is not the live count. Running the 121 holehe checks against one random
+address through the engine:
+
+```
+elapsed 14s | checks 121 | answered 113 | rate-limited by the site 57 | found 0
+```
+
+So **56 of 121 gave a usable answer**, 57 were refused, 8 never answered. Plus the two
+catalog rows, that is **58 usable checks**, not 123.
+
+This is the real obstacle to "240 live": a row only counts if the site answers, and from a
+datacenter IP (where the server will run) the refusal rate will be higher, not lower. Two
+things follow:
+
+- Quoting row counts as coverage is the same dishonesty as quoting hit counts without
+  markers. The table above now separates them.
+- Effective coverage depends on egress. A residential proxy or a VPN exit would raise the
+  usable rate; the engine has no proxy support yet (`Settings.proxy` exists but
+  `SafeClient` ignores it).
