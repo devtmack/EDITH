@@ -1,7 +1,7 @@
 import httpx
 import pytest
 
-from edith_engine.model import Basis, Entity, Kind, Predicate
+from edith_engine.model import Basis, Entity, Kind, Match, Predicate
 from edith_engine.net import PinnedTransport, SafeClient
 from edith_engine.sources.base import RateLimiter, SourceContext
 from edith_engine.sources.github import GitHubEmailSource, GitHubUsernameSource
@@ -141,3 +141,35 @@ async def test_missing_github_user_is_not_an_error():
     assert result.claims == []
     assert result.complete is True
     assert result.stats["found"] is False
+
+
+EVENTS = [
+    {"type": "PushEvent", "payload": {"commits": [
+        {"author": {"name": "Tyler", "email": "tyler@example.com"}},
+        {"author": {"name": "Tyler", "email": "12345+devtmack@users.noreply.github.com"}},
+        {"author": {"name": "Tyler", "email": "tyler@example.com"}},
+    ]}},
+    {"type": "WatchEvent", "payload": {}},
+]
+
+
+async def test_a_username_yields_its_commit_email_in_one_extra_call():
+    async def resolver(host, port):
+        return ["93.184.216.34"]
+
+    def handler(request):
+        if request.url.path.endswith("/events/public"):
+            return httpx.Response(200, json=EVENTS)
+        return httpx.Response(200, json=PROFILE)
+
+    http = SafeClient(
+        transport=PinnedTransport(inner=httpx.MockTransport(handler), resolver=resolver)
+    )
+    source = GitHubUsernameSource()
+    result = await source.run(Entity(kind=Kind.USERNAME, value="devtmack"), ctx_for(source, http))
+
+    emails = [e.value for e in result.entities if e.kind is Kind.EMAIL]
+    assert emails == ["tyler@example.com"], "noreply relays are not a reachable address"
+    claim = next(c for c in result.claims if c.predicate is Predicate.HAS_EMAIL)
+    assert claim.basis is Basis.SELF and claim.match is Match.EXACT
+    assert result.stats["commit_emails"] == 1
