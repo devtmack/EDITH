@@ -101,3 +101,13 @@ async def test_decoded_body_is_returned_without_encoding_headers():
     response = await SafeClient(transport=transport).get("https://example.com/")
     assert "content-encoding" not in response.headers
     assert response.text == "hello"
+
+
+def test_a_proxy_replaces_the_pinned_transport_and_says_so(caplog):
+    import logging
+
+    with caplog.at_level(logging.WARNING, logger="edith.net"):
+        client = SafeClient(proxy="http://127.0.0.1:3128")
+    assert not isinstance(client._transport, PinnedTransport)
+    assert client.proxy == "http://127.0.0.1:3128"
+    assert "pinning is disabled" in caplog.text

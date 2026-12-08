@@ -9,12 +9,14 @@ network; nothing about it should be exposed to the internet directly.
 from __future__ import annotations
 
 import argparse
+import os
 from pathlib import Path
 
 import uvicorn
 
 from .api import create_app
 from .cli import default_sources
+from .net import SafeClient
 from .store.sqlite import SqliteStore
 
 
@@ -27,7 +29,8 @@ def main() -> int:
 
     Path(args.db).parent.mkdir(parents=True, exist_ok=True)
     store = SqliteStore(args.db)
-    app = create_app(store, default_sources())
+    http = SafeClient(proxy=os.environ.get("EDITH_PROXY") or None)
+    app = create_app(store, default_sources(), http=http)
     uvicorn.run(app, host=args.host, port=args.port, log_level="info")
     return 0
 

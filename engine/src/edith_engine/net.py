@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import asyncio
 import ipaddress
+import logging
 import socket
 from collections.abc import Awaitable, Callable, Iterable
 
@@ -127,8 +128,27 @@ class SafeClient:
     caller. Instances are therefore per-event-loop — the runner makes one per run.
     """
 
-    def __init__(self, *, transport: httpx.AsyncBaseTransport | None = None, timeout: httpx.Timeout | None = None) -> None:
-        self._transport = transport or PinnedTransport()
+    def __init__(
+        self,
+        *,
+        transport: httpx.AsyncBaseTransport | None = None,
+        timeout: httpx.Timeout | None = None,
+        proxy: str | None = None,
+    ) -> None:
+        if transport is not None:
+            self._transport = transport
+        elif proxy:
+            # A proxy resolves and connects on our behalf, so the pinning guarantee no
+            # longer applies: the proxy decides egress. Say so rather than pretend.
+            logging.getLogger("edith.net").warning(
+                "EDITH_PROXY is set: requests go through %s and the SSRF address pinning is "
+                "disabled. Use a proxy whose egress you control.",
+                proxy,
+            )
+            self._transport = httpx.AsyncHTTPTransport(proxy=proxy, retries=1)
+        else:
+            self._transport = PinnedTransport()
+        self.proxy = proxy
         self._timeout = timeout or DEFAULT_TIMEOUT
         self._client: httpx.AsyncClient | None = None
 
