@@ -44,15 +44,6 @@ New `engine/docs/OPERATIONS.md`: putting the engine and the Flowsint stack on on
 restoring `/data`, rotating the engine token, upgrading, and the first three things to check
 when the UI says the engine is unreachable. Read `ARCHITECTURE.md` and `UPSTREAM.md` first.
 
-### C2 — legality and ToS review · ~1h · research, no repo needed
-
-Read `engine/docs/CATALOG.md` and review every source the engine ships (Gravatar, GitHub,
-GitLab, Hacker News, npm, dev.to, Keybase, Docker Hub, XposedOrNot, the three PGP keyservers,
-website mining, Maigret). Output a table: source · ToS position · rate limits · personal-data
-risk (GDPR/BIPA/state) · **go / go-with-caution / stop**. Flag anything that should not ship in
-a US/EU product, and call out where the engine is a "people-search" use rather than a
-permitted one. Deliverable: a markdown table, no code.
-
 ### C5 — red-team the confidence model · ~1h · research, no repo needed
 
 Read `engine/ARCHITECTURE.md` §4, `engine/src/edith_engine/model/confidence.py`, and
