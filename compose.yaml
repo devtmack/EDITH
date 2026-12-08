@@ -31,7 +31,11 @@ services:
     network_mode: host
     command: tunnel --no-autoupdate run
     environment:
-      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?set TUNNEL_TOKEN in .env (docs/DEPLOY.md, step 6)}
+      # Empty until the token is in .env. Don't make this required (${VAR:?}): Compose
+      # checks it for every command, so even building or starting EDITH alone would fail
+      # on a new server before the tunnel exists. setup.sh and update.sh only start this
+      # service once TUNNEL_TOKEN is set.
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
     depends_on:
       - edith
     restart: unless-stopped
