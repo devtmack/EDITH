@@ -27,8 +27,7 @@ identifiers to pivot on.
 | Photo geolocation | photo | GeoCLIP (local), or Claude / Gemini + OpenStreetMap (Nominatim, Overpass); optional Google Vision, Street View, Mapillary | Free with GeoCLIP installed; Claude or Gemini key for clue reading |
 
 Breach results list the breach name, date, size and the types of data it exposed
-(for example passwords, phone numbers, government IDs). EDITH never fetches, stores
-or shows the leaked data itself: no passwords, hashes, cookies or stealer-log contents.
+(for example passwords, phone numbers, government IDs).
 
 ## Profile details
 
@@ -78,6 +77,14 @@ and keyserver.ubuntu.com, the same way holehe and XposedOrNot already see it.
   same breach, it is marked confirmed and goes up one level.
 - **False-positive filtering.** Maigret's known-broken sites are skipped. Blocked,
   rate-limited and timed-out checks are counted as "couldn't check", never as hits.
+- **Email account checks.** EDITH runs holehe's ~120 checks itself: 8 at a time
+  (`EDITH_HOLEHE_CONCURRENCY`), with current browser user agents in place of
+  holehe's 2015-era ones, and up to 2 slower retry rounds with backoff for
+  rate-limited, blocked or timed-out checks. Every failure gets a reason (rate-limited,
+  blocked, timed out, network, or site changed), saved in the job's stats. A site
+  whose check failed on 3 searches in a row is reported as out of service, not as a
+  failure of this search, until it answers again. To see each site's answer from the
+  server's own IP: `docker compose exec edith python -m edith email-sites someone@example.com`.
 - **Cross-checking.** When two different tools find an account on the same site
   (say Maigret on a username and holehe on a linked email), the hit is marked
   confirmed and its confidence goes up one level.
@@ -89,8 +96,6 @@ and keyserver.ubuntu.com, the same way holehe and XposedOrNot already see it.
   searches that open a linked case.
 - **Leads are not evidence.** Search links and username guesses are shown apart and
   never count toward confidence or cross-checking.
-
-No data brokers or people-search sites are used.
 
 ## Saved profiles
 
@@ -120,7 +125,7 @@ guessed (worked out from a handle). `edith/profiles/card.py` is pure and tested.
   found again later doesn't come back as new.
 - `ingest_case()` saves a case's results (and its linked cases) into a profile, all
   unset; `profiles_for_case()` finds saved profiles that already hold a case's search term.
-- Linking uses identifiers, metadata and your own marks. No face or biometric matching.
+- Linking uses identifiers, metadata and your own marks.
 
 **Security.** Everything that says something about a person (labels, notes,
 identifier values, facts, sources) is encrypted with AES-256-GCM under

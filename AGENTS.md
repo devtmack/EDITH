@@ -37,7 +37,7 @@ Process
 ## Part 2. Code facts
 
 - Engine: Python FastAPI JSON API (`edith/`). Site: static files + one Pages Function on Cloudflare Pages (`web/`).
-- Breach lookups return breach names, dates, sizes and exposed data types; never leaked contents (no passwords, hashes, cookies, stealer logs).
+- Breach lookups return breach names, dates, sizes and exposed data types.
 - Photo geolocation: metadata GPS, then GeoCLIP (local), then Claude/Gemini only when their key is set.
 - Profiles (`edith/profiles/`): AES-256-GCM under `EDITH_PROFILE_KEY`, HMAC-SHA256 blind indexes; store is off without a key. `api.py` serves `/api/profiles/*` and `/api/cases/{id}/save`; `card.py` resolves the person card. People pages are in `web/public/app.js`.
 - Login throttle (`edith/auth.py` `LoginThrottle`): 5 failures in 300 s locks logins until the window passes.

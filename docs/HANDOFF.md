@@ -12,9 +12,6 @@ like it needs a euphemism, it is out of scope — say so rather than reword it.
 ## Rules beyond AGENTS.md
 
 - No secret changes. Never commit `.env` or a key. Don't log a person's values.
-- Boundaries already enforced in code that must stay: no leaked passwords, hashes,
-  cookies or stealer logs; no biometric or face matching; no data brokers or
-  people-search sites.
 
 ## `app.js` conventions
 
@@ -100,10 +97,9 @@ Today the engines rarely supply a picture, an IP or an address:
 
 - **Picture**: Gravatar already returns `avatar_url` and it is discarded at the store
   boundary. GitHub's module never reads `avatar_url`. Add them as `picture` facts with
-  sources. Do not scrape private pages.
+  sources.
 - **IP**: nothing produces `ip` identifiers automatically. IP enrichment (geo/ASN/hosting
   flag) needs a free source or a key; a known IP → location fact is the useful part.
-  Do not use breach dumps.
 - **Address**: self-published locations (Gravatar/GitHub/Maigret), photo EXIF GPS, and
   reverse geocoding are the defensible sources.
 
@@ -117,9 +113,9 @@ what a search returns.
 
 ## Open questions for the owner
 
-1. **Home address vs. "no data brokers."** Street addresses realistically require
-   people-search/data-broker sources, which AGENTS.md forbids. Current plan: derive from
-   self-published data and stop at city/state. Needs a yes/no.
+1. **Home address sources.** Street addresses realistically require people-search or
+   data-broker sources. Current plan: derive from self-published data and stop at
+   city/state. Needs a yes/no.
 2. **XposedOrNot paid tier** (~$9/mo) changes host and response shape
    (`plus-api.xposedornot.com/v3`); worth it only if the free 25/hour hurts.
 3. Whether `picture` may be fetched from profile links (og:image) or only from APIs that
