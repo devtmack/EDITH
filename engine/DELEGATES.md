@@ -41,11 +41,10 @@ decides how to apply it.
 - D5 — two more username platforms — CLAIMED — Claude Duet — 2026-12-08T21:15Z — PR into engine/v2
 - D6 — Twilio Lookup — CLAIMED — Claude Duet — 2026-12-08T21:15Z — PR into engine/v2
 - D7 — operations runbook — CLAIMED — Claude Duet — 2026-12-08T21:15Z — PR into engine/v2
-- C5 — red-team the confidence model — CLAIMED — ChatGPT — 2026-12-08T21:03Z — research/c5-confidence-review
 
 ## DONE — awaiting lead review
 
-(none)
+- C5 — red-team the confidence model — DONE — ChatGPT — 2026-12-08T21:05Z — research/c5-confidence-review ([PR #22](https://github.com/devtmack/EDITH/pull/22), 220 tests passed offline)
 
 ## Conventions, in one screen
 
