@@ -11,7 +11,7 @@
   <div class="links">
     {% if f.url is weblink %}<a href="{{ f.url }}" rel="noopener noreferrer" target="_blank">OpenStreetMap</a>{% endif %}
     · <a href="https://www.google.com/maps/search/?api=1&amp;query={{ '%.6f'|format(d.lat) }},{{ '%.6f'|format(d.lon) }}" rel="noopener noreferrer" target="_blank">Google Maps</a>
-    {% if d.tier %}· <span class="pill">{{ d.tier }}</span>{% endif %}
+    {% if d.tier %}· <span class="tag min">{{ d.tier }}</span>{% endif %}
   </div>
   {% if d.reasoning %}<p>{{ d.reasoning }}</p>{% endif %}
   {% if d.evidence %}<ul class="evidence">{% for e in d.evidence %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}

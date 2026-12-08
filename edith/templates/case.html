@@ -1,128 +1,205 @@
 {% extends "base.html" %}
 {% block head %}{% if active %}<meta http-equiv="refresh" content="5">{% endif %}{% endblock %}
 {% block title %}{{ case_title(case) }} · EDITH{% endblock %}
+{% block crumbs %}<span class="div crumb"></span><a class="muted crumb" href="/">Investigations</a>{{ icon('chevron-right', 'crumb muted') }}<span class="crumb crumb-q">{{ kinds.get(case.kind, case.kind) }}: {{ case_title(case) }}</span>{% endblock %}
+{% block tabs %}{% if graph.nodes %}<a class="tab sel" href="#graph">{{ icon('graph') }}Graph</a>{% endif %}<a class="tab{{ '' if graph.nodes else ' sel' }}" href="#findings">{{ icon('th') }}Findings</a>{% if years %}<a class="tab" href="#timeline">{{ icon('time') }}Timeline</a>{% endif %}<a class="tab" href="#notes">{{ icon('edit') }}Notes</a>{% endblock %}
 {% block body %}
-<section class="card">
-  <h1><span class="muted">{{ kinds.get(case.kind, case.kind) }}</span> {{ case_title(case) }}</h1>
-  <p class="muted">Case #{{ case.id }} · started {{ case.created_at }} UTC
-    {% if case.parent_id %} · pivoted from <a href="/cases/{{ case.parent_id }}">#{{ case.parent_id }}</a>{% endif %}
-    {% if active %} · <span class="pill running">running, page refreshes</span>{% endif %}</p>
-  <ul class="jobs">
-    {% for j in jobs %}
-    <li><span class="pill {{ j.status }}">{{ j.status }}</span> {{ labels.get(j.module, j.module) }}{% if j.message %}: {{ j.message }}{% endif %}</li>
-    {% endfor %}
-  </ul>
-  <div class="actions">
-    <a class="button" href="/cases/{{ case.id }}/export.json">Export JSON</a>
-    <form method="post" action="/cases/{{ case.id }}/rerun" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary">Run again</button></form>
-    <form method="post" action="/cases/{{ case.id }}/delete" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="danger">Delete</button></form>
-  </div>
-</section>
-
-{% if case.kind == 'image' %}
-<section class="card photo">
-  <img src="/images/{{ case.query }}.jpg" alt="Uploaded photo">
-  <p class="muted">SHA-256 {{ case.query }}{% if photo and photo.uploaded %} · uploaded {{ photo.uploaded }} UTC{% endif %}</p>
-  {% for module, items in groups.items() %}{% for f in items %}{% if f.data.agent and f.data.agent.injection_warning %}
-  <p class="warn"><strong>Possible prompt injection in the photo:</strong> {{ f.data.agent.injection_warning }}. The agent was told to ignore it; check the result with extra care.</p>
-  {% endif %}{% endfor %}{% endfor %}
-</section>
-{% endif %}
-
-{% if case.kind != 'image' and (profile.identifiers or profile.pivots or profile.cases|length > 1) %}
-<section class="card">
-  <h2>Identity picture</h2>
-  {% if profile.cases|length > 1 %}
-  <p class="muted">Combined across {{ profile.cases|length }} linked cases:
-    {% for c in profile.cases %}<a href="/cases/{{ c.id }}">{{ c.query }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</p>
-  {% endif %}
-  <dl class="ids">
-    {% for key, label in [('names','Names'),('usernames','Usernames'),('emails','Emails'),('locations','Locations'),('links','Linked pages')] %}
-      {% if profile.identifiers.get(key) %}
-      <dt>{{ label }}</dt>
-      <dd>{% for v, n in profile.identifiers[key][:25] %}<span class="chip">{% if key == 'links' and v is weblink %}<a href="{{ v }}" rel="noopener noreferrer" target="_blank">{{ v }}</a>{% else %}{{ v }}{% endif %}{% if n > 1 %} <b>×{{ n }}</b>{% endif %}</span>{% endfor %}</dd>
-      {% endif %}
-    {% endfor %}
-    {% if profile.corroborated %}
-      <dt>Confirmed by 2+ tools</dt>
-      <dd>{% for d, mods in profile.corroborated.items() %}<span class="chip ok">{{ d }} <span class="muted">({{ mods|join(', ') }})</span></span>{% endfor %}</dd>
+<main class="ws">
+  <aside class="panel left">
+    <div class="ph"><h2>Case #{{ case.id }}</h2>{% if active %}<span class="tag warn">running, page refreshes</span>{% else %}<span class="tag ok">done</span>{% endif %}</div>
+    <div class="sec">
+      <div class="subject">
+        <span class="ibadge">{{ icon({'username':'person','email':'envelope','phone':'phone','name':'id-number','image':'media'}.get(case.kind, 'search')) }}</span>
+        <div><h1 class="mono">{{ case_title(case) }}</h1><span class="small muted">{{ kinds.get(case.kind, case.kind) }} · started {{ case.created_at }} UTC</span>
+        {% if case.parent_id %}<div class="small">Pivoted from <a href="/cases/{{ case.parent_id }}">#{{ case.parent_id }}</a></div>{% endif %}</div>
+      </div>
+      <div class="btnrow">
+        <a class="btn" href="/cases/{{ case.id }}/export.json">{{ icon('export') }}Export JSON</a>
+        <form method="post" action="/cases/{{ case.id }}/rerun" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn">{{ icon('refresh') }}Run again</button></form>
+        <form method="post" action="/cases/{{ case.id }}/delete" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn danger">{{ icon('trash') }}Delete</button></form>
+      </div>
+    </div>
+    <div class="gh"><span>MODULES</span><span>{{ jobs|length }}</span></div>
+    <ul class="list jobs">
+      {% for j in jobs %}
+      {% set t = {'done':'ok','failed':'bad','running':'warn','queued':'warn'}.get(j.status, 'min') %}
+      <li class="row tall">{{ icon({'done':'tick-circle','failed':'error','running':'refresh','queued':'time'}.get(j.status, 'disable')) }}<div class="t"><b>{{ labels.get(j.module, j.module) }}</b>{% if j.message %}<span class="wrap">{{ j.message }}</span>{% endif %}</div><span class="tag {{ t }}">{{ j.status }}</span></li>
+      {% endfor %}
+    </ul>
+    {% if profile.pivots %}
+    <div class="gh"><span>PIVOT</span><span>{{ profile.pivots|length }}</span></div>
+    <p class="note">Identifiers found but not searched yet. Each opens a linked case.</p>
+    <ul class="list">
+      {% for k, v in profile.pivots %}
+      <li><form method="post" action="/search">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="kind" value="{{ k }}"><input type="hidden" name="query" value="{{ v }}">
+        <input type="hidden" name="parent_id" value="{{ case.id }}">
+        <button class="row rowbtn">{{ icon({'username':'person','email':'envelope','phone':'phone','name':'id-number'}.get(k, 'search')) }}<div class="t"><b class="mono">{{ v }}</b><span>{{ kinds.get(k, k) }}</span></div>{{ icon('add') }}</button>
+      </form></li>
+      {% endfor %}
+    </ul>
     {% endif %}
-  </dl>
-  {% if profile.pivots %}
-  <h3>Pivot</h3>
-  <p class="muted">Identifiers found but not searched yet. Each opens a linked case.</p>
-  <div class="pivots">
-    {% for k, v in profile.pivots %}
-    <form method="post" action="/search" class="inline">
-      <input type="hidden" name="csrf" value="{{ csrf }}">
-      <input type="hidden" name="kind" value="{{ k }}"><input type="hidden" name="query" value="{{ v }}">
-      <input type="hidden" name="parent_id" value="{{ case.id }}">
-      <button class="secondary">{{ kinds.get(k, k) }}: {{ v }}</button>
-    </form>
-    {% endfor %}
-  </div>
-  {% endif %}
-</section>
-{% endif %}
+  </aside>
 
-{% for module, items in groups.items() %}
-{% if module == 'leads' %}
-<section class="card">
-  <h2>{{ labels.get(module, module) }}</h2>
-  <p class="muted">Not checked by EDITH. Open them yourself; they don't count as evidence.</p>
-  {% for f in items %}
-    {% if f.data.candidates %}<p><strong>{{ f.site }}:</strong> {{ f.summary }} <span class="muted">(pivot buttons above)</span></p>{% endif %}
-  {% endfor %}
-  <div class="pivots">
-  {% for f in items if f.url is weblink %}<a class="chip" href="{{ f.url }}" rel="noopener noreferrer" target="_blank">{{ f.site }}</a>{% endfor %}
-  </div>
-</section>
-{% else %}
-<section class="card">
-  <h2>{{ labels.get(module, module) }} <span class="muted">({{ items|length }})</span></h2>
-  {% if module in ('hibp', 'xposedornot') %}
-  <p class="muted">Breach names and the types of data each one exposed. EDITH never fetches or shows the leaked data itself.</p>
-  {% endif %}
-  {% if module in ('image_metadata', 'image_geolocate') %}
-  {% include "_geo.html" %}
-  {% else %}
-  <table class="findings">
-    <thead><tr><th>Confidence</th><th>Site</th><th>Details</th></tr></thead>
-    <tbody>
-    {% for f in items %}
-      <tr>
-        <td><span class="conf {{ f.effective }}">{{ f.effective }}</span>{% if f.corroborated %} <span class="pill ok" title="Also found by another tool">confirmed</span>{% endif %}</td>
-        <td>{% if f.url is weblink %}<a href="{{ f.url }}" rel="noopener noreferrer" target="_blank">{{ f.site }}</a>{% else %}{{ f.site }}{% endif %}</td>
-        <td>
-          {% if module == 'phoneinfo' %}
-            {{ f.summary }}
-            <div class="muted">Time zones: {{ f.data.time_zones|join(', ') or 'unknown' }}</div>
-            <div>{% for k, v in f.data.formats.items() %}<span class="chip">{{ v }}</span>{% endfor %}</div>
-          {% elif module in ('hibp', 'xposedornot') %}
-            {{ f.data.breach_date }}{% if f.data.pwn_count %} · {{ "{:,}".format(f.data.pwn_count) }} accounts{% endif %}
-            {% for fl in f.data.flags %} <span class="pill">{{ fl }}</span>{% endfor %}
-            <div class="classes">Exposed: {% for c in f.data.data_classes %}<span class="chip">{{ c }}</span>{% endfor %}</div>
-          {% else %}
-            {{ f.summary }}
-            {% if f.data.usernames %}<div class="muted">Linked usernames: {{ f.data.usernames|join(', ') }}</div>{% endif %}
-            {% if f.data.check_type and f.effective == 'low' and not f.corroborated %}<div class="muted">Weak check ({{ f.data.check_type }}); verify by opening it.</div>{% endif %}
-          {% endif %}
-        </td>
-      </tr>
-    {% endfor %}
-    </tbody>
-  </table>
-  {% endif %}
-</section>
-{% endif %}
-{% endfor %}
+  <section class="center">
+    {% if graph.nodes %}
+    <div class="tool" id="graph">
+      <span class="tool-title">{{ icon('graph') }}Link graph</span>
+      <span class="sp"></span>
+      <span class="small muted">{{ graph.nodes|length }} objects · {{ graph.edges|length }} links</span>
+    </div>
+    <div class="canvas">
+      <svg class="g" viewBox="0 0 900 520" preserveAspectRatio="xMidYMid meet" role="group" aria-label="Link graph">
+        {% for e in graph.edges %}
+        <line class="edge" data-a="{{ e.a.id }}" data-b="{{ e.b.id }}" x1="{{ e.a.x }}" y1="{{ e.a.y }}" x2="{{ e.b.x }}" y2="{{ e.b.y }}"/>
+        {% endfor %}
+        {% for n in graph.nodes %}
+        {% set r = 24 if n.root else 18 %}
+        <g class="node {{ n.cls }}{{ ' sel' if n.root else '' }}" data-obj="{{ n.id }}" tabindex="0" role="button" aria-label="{{ n.name }}" transform="translate({{ n.x }},{{ n.y }})">
+          <title>{{ n.name }}</title>
+          <circle class="ring" r="{{ r + 4 }}"/>
+          <circle class="bg" r="{{ r }}"/>
+          <g class="ic" transform="scale({{ 1.25 if n.root else 1 }}) translate(-8,-8)">{{ icon_paths(n.icon) }}</g>
+          <text class="nl" y="{{ r + 16 }}" text-anchor="middle">{{ n.label }}</text>
+          <text class="ns" y="{{ r + 30 }}" text-anchor="middle">{{ n.sublabel }}</text>
+        </g>
+        {% endfor %}
+      </svg>
+      <div class="legend"><span><i class="lg-root"></i>Subject</span><span><i class="lg-acct"></i>Account</span><span><i class="lg-ident"></i>Identifier</span>{% if graph.breaches %}<span><i class="lg-warn"></i>Breach (name only)</span>{% endif %}</div>
+    </div>
+    {% endif %}
 
-<section class="card">
-  <h2>Notes</h2>
-  <form method="post" action="/cases/{{ case.id }}/note">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <textarea name="note" rows="4">{{ case.note }}</textarea>
-    <button class="secondary">Save note</button>
-  </form>
-</section>
+    {% if years %}
+    <div class="hist" id="timeline">
+      <div class="ph"><h2 class="small">Breaches by year</h2><span class="small muted">{{ graph.breaches or '' }} breach names, no leaked data</span></div>
+      <svg class="bars" viewBox="0 0 {{ years|length * 40 }} 80" preserveAspectRatio="none" aria-hidden="true">
+        {% for y, n, h in years %}
+        <rect class="bar{{ ' on' if n else '' }}" x="{{ loop.index0 * 40 + 6 }}" y="{{ 62 - h }}" width="28" height="{{ h if h > 0 else 1 }}"><title>{{ y }}: {{ n }}</title></rect>
+        <text class="yr" x="{{ loop.index0 * 40 + 20 }}" y="76" text-anchor="middle">{{ '%02d'|format(y % 100) }}</text>
+        {% endfor %}
+      </svg>
+    </div>
+    {% endif %}
+
+    <div class="scroll pad" id="findings">
+    {% if case.kind == 'image' %}
+    <section class="card photo">
+      <div class="ph"><h2>{{ icon('media') }}Photo</h2></div>
+      <img src="/images/{{ case.query }}.jpg" alt="Uploaded photo">
+      <p class="note mono">SHA-256 {{ case.query }}{% if photo and photo.uploaded %} · uploaded {{ photo.uploaded }} UTC{% endif %}</p>
+      {% for module, items in groups.items() %}{% for f in items %}{% if f.data.agent and f.data.agent.injection_warning %}
+      <p class="callout warn">{{ icon('warning-sign') }}<span><strong>Possible prompt injection in the photo:</strong> {{ f.data.agent.injection_warning }}. The agent was told to ignore it; check the result with extra care.</span></p>
+      {% endif %}{% endfor %}{% endfor %}
+    </section>
+    {% endif %}
+
+    {% if not groups %}
+    <div class="empty">{{ icon('time' if active else 'search') }}<h3>{{ 'Waiting for results' if active else 'Nothing found' }}</h3><p class="muted">{{ 'Modules are still running.' if active else 'No module found anything for this search.' }}</p></div>
+    {% endif %}
+
+    {% for module, items in groups.items() %}
+    {% if module == 'leads' %}
+    <section class="card">
+      <div class="ph"><h2>{{ icon('link') }}{{ labels.get(module, module) }}</h2></div>
+      <p class="note">Not checked by EDITH. Open them yourself; they don't count as evidence.</p>
+      {% for f in items %}
+        {% if f.data.candidates %}<p class="pad-x"><strong>{{ f.site }}:</strong> {{ f.summary }} <span class="muted">(pivot buttons on the left)</span></p>{% endif %}
+      {% endfor %}
+      <div class="chips pad-x">
+      {% for f in items if f.url is weblink %}<a class="tag min" href="{{ f.url }}" rel="noopener noreferrer" target="_blank">{{ f.site }}</a>{% endfor %}
+      </div>
+    </section>
+    {% else %}
+    <section class="card">
+      <div class="ph"><h2>{{ icon('warning-sign' if module in ('hibp', 'xposedornot') else 'layers') }}{{ labels.get(module, module) }}</h2><span class="tag min">{{ items|length }}</span></div>
+      {% if module in ('hibp', 'xposedornot') %}
+      <p class="note">Breach names and the types of data each one exposed. EDITH never fetches or shows the leaked data itself.</p>
+      {% endif %}
+      {% if module in ('image_metadata', 'image_geolocate') %}
+      <div class="pad-x">{% include "_geo.html" %}</div>
+      {% else %}
+      <table class="table">
+        <thead><tr><th>Confidence</th><th>Site</th><th>Details</th></tr></thead>
+        <tbody>
+        {% for f in items %}
+          <tr>
+            <td><span class="conf {{ f.effective }}">{{ f.effective }}</span>{% if f.corroborated %} <span class="tag ok" title="Also found by another tool">confirmed</span>{% endif %}</td>
+            <td>{% if f.url is weblink %}<a href="{{ f.url }}" rel="noopener noreferrer" target="_blank">{{ f.site }}</a>{% else %}{{ f.site }}{% endif %}</td>
+            <td>
+              {% if module == 'phoneinfo' %}
+                {{ f.summary }}
+                <div class="muted">Time zones: {{ f.data.time_zones|join(', ') or 'unknown' }}</div>
+                <div class="chips">{% for k, v in f.data.formats.items() %}<span class="tag min">{{ v }}</span>{% endfor %}</div>
+              {% elif module in ('hibp', 'xposedornot') %}
+                {{ f.data.breach_date }}{% if f.data.pwn_count %} · {{ "{:,}".format(f.data.pwn_count) }} accounts{% endif %}
+                {% for fl in f.data.flags %} <span class="tag min">{{ fl }}</span>{% endfor %}
+                <div class="chips">Exposed: {% for c in f.data.data_classes %}<span class="tag min">{{ c }}</span>{% endfor %}</div>
+              {% else %}
+                {{ f.summary }}
+                {% if f.data.usernames %}<div class="muted">Linked usernames: {{ f.data.usernames|join(', ') }}</div>{% endif %}
+                {% if f.data.check_type and f.effective == 'low' and not f.corroborated %}<div class="muted">Weak check ({{ f.data.check_type }}); verify by opening it.</div>{% endif %}
+              {% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      {% endif %}
+    </section>
+    {% endif %}
+    {% endfor %}
+    </div>
+  </section>
+
+  <aside class="panel right">
+    <div class="ph"><h2>Object</h2></div>
+    <div class="scroll">
+      {% if graph.nodes %}
+      {% for n in graph.nodes %}
+      <div class="obj" id="obj-{{ n.id }}"{% if not n.root %} hidden{% endif %}>
+        <div class="ihead"><span class="ibadge {{ n.cls }}">{{ icon(n.icon) }}</span><div><h3 class="mono">{{ n.name }}</h3><span class="small muted">{{ n.sub }}</span></div></div>
+        {% if n.root %}{% set idents = profile.identifiers %}
+        <table class="props">
+          <tr><td>Type</td><td>{{ kinds.get(case.kind, case.kind) }}</td></tr>
+          <tr><td>Accounts</td><td>{{ graph.accounts }}</td></tr>
+          {% if graph.breaches %}<tr><td>Breaches</td><td>{{ graph.breaches }} (names only)</td></tr>{% endif %}
+          {% if profile.cases|length > 1 %}<tr><td>Linked cases</td><td>{% for c in profile.cases %}<a href="/cases/{{ c.id }}">{{ c.query }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</td></tr>{% endif %}
+          {% for key, label in [('names','Names'),('usernames','Usernames'),('emails','Emails'),('locations','Locations'),('links','Linked pages')] %}
+          {% if idents.get(key) %}<tr><td>{{ label }}</td><td>{% for v, c in idents[key][:25] %}<span class="tag min">{% if key == 'links' and v is weblink %}<a href="{{ v }}" rel="noopener noreferrer" target="_blank">{{ v }}</a>{% else %}{{ v }}{% endif %}{% if c > 1 %} ×{{ c }}{% endif %}</span> {% endfor %}</td></tr>{% endif %}
+          {% endfor %}
+          {% if profile.corroborated %}<tr><td>Confirmed by 2+ tools</td><td>{% for d, mods in profile.corroborated.items() %}<span class="tag ok">{{ d }} ({{ mods|join(', ') }})</span> {% endfor %}</td></tr>{% endif %}
+        </table>
+        {% else %}
+        <table class="props">
+          {% for k, v in n.props %}<tr><td>{{ k }}</td><td>{{ v }}</td></tr>{% endfor %}
+          {% if n.url is weblink %}<tr><td>Link</td><td><a href="{{ n.url }}" rel="noopener noreferrer" target="_blank">Open profile</a></td></tr>{% endif %}
+        </table>
+        {% if n.breach %}<p class="note">EDITH keeps the breach name, date and exposed data types only. No leaked passwords or records are fetched or stored.</p>{% endif %}
+        {% if n.pivot and n.pivot[0] in text_kinds %}
+        <form method="post" action="/search" class="pad">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="kind" value="{{ n.pivot[0] }}"><input type="hidden" name="query" value="{{ n.pivot[1] }}">
+          <input type="hidden" name="parent_id" value="{{ case.id }}">
+          <button class="btn wide">{{ icon('graph') }}Trace this {{ kinds.get(n.pivot[0], n.pivot[0])|lower }}</button>
+        </form>
+        {% endif %}
+        {% endif %}
+      </div>
+      {% endfor %}
+      {% else %}
+      <p class="note">{{ 'The photo and what EDITH worked out from it are in the middle.' if case.kind == 'image' else 'Nothing to inspect yet.' }}</p>
+      {% endif %}
+    </div>
+    <div class="notes" id="notes">
+      <div class="ph"><h2>Notes</h2></div>
+      <form method="post" action="/cases/{{ case.id }}/note" class="stack sec">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <textarea class="input" name="note" rows="4" aria-label="Case notes">{{ case.note }}</textarea>
+        <button class="btn">{{ icon('document') }}Save note</button>
+      </form>
+    </div>
+  </aside>
+</main>
 {% endblock %}
+{% block scripts %}{% if graph.nodes %}<script src="/static/edith.js"></script>{% endif %}{% endblock %}

@@ -24,6 +24,8 @@ from .db import Database
 from .geo import geoclip_prior, storage
 from .geo.config import GeoSettings
 from .geo.metadata import open_oriented
+from .graph import breach_years, case_graph
+from .icons import icon, paths as icon_paths
 from .inputs import KINDS, TEXT_KINDS, InvalidQuery, detect_kind, normalize
 from .jobs import JobRunner
 from .modules import Module, all_modules, modules_for
@@ -64,7 +66,7 @@ def create_app(
     app = FastAPI(title="EDITH", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.state.db, app.state.runner, app.state.settings = db, runner, settings
     templates = Jinja2Templates(directory=str(HERE / "templates"))
-    templates.env.globals.update(version=__version__, kinds=KINDS, text_kinds=TEXT_KINDS)
+    templates.env.globals.update(version=__version__, kinds=KINDS, text_kinds=TEXT_KINDS, icon=icon, icon_paths=icon_paths)
 
     def case_title(case: dict) -> str:
         if case.get("kind") == "image":
@@ -248,6 +250,8 @@ def create_app(
             labels=labels,
             profile=profile,
             active=active,
+            graph=case_graph(case, groups, labels, profile),
+            years=breach_years(groups),
         )
 
     @app.get("/cases/{case_id}/export.json")

@@ -152,3 +152,32 @@ class _Slow(Module):
         self.started.set()
         self.release.wait(5)
         return ModuleResult(findings=[Finding(site="S", url="https://s.example", confidence="low")])
+
+
+def test_case_page_draws_link_graph(settings):
+    class Accounts(Module):
+        name, label, kinds = "accts", "Accounts", ("email",)
+
+        def run(self, query, settings):
+            return ModuleResult(findings=[
+                Finding(site="GitHub", url="https://github.com/pat", confidence="high",
+                        data={"domain": "github.com", "usernames": ["pat99"]}),
+            ])
+
+    class Breaches(Module):
+        name, label, kinds = "xposedornot", "Breaches", ("email",)
+
+        def run(self, query, settings):
+            return ModuleResult(findings=[
+                Finding(site="Canva", confidence="medium",
+                        data={"breach": "Canva", "breach_date": "2019-05-24", "data_classes": ["Emails"]}),
+            ])
+
+    app = create_app(settings, db=Database(":memory:"), modules=[Accounts(), Breaches()], inline_jobs=True)
+    with TestClient(app, base_url="https://testserver") as c:
+        tok = csrf_from(c.get("/login").text)
+        c.post("/login", data={"username": settings.username, "password": PASSWORD, "csrf": tok})
+        html = search(c, "pat@example.com").text
+    assert 'data-obj="n0"' in html and "/static/edith.js" in html
+    assert "pat99" in html and "Canva" in html and "Breaches by year" in html
+    assert "Trace this username" in html

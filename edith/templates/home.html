@@ -1,50 +1,71 @@
 {% extends "base.html" %}
+{% block crumbs %}<span class="div crumb"></span><span class="muted crumb">Investigations</span>{% endblock %}
+{% block tabs %}<a class="tab sel" href="#search">{{ icon('search') }}Search</a><a class="tab" href="#cases">{{ icon('th') }}Cases</a><a class="tab" href="#modules">{{ icon('layers') }}Modules</a>{% endblock %}
 {% block body %}
-<section class="card">
-  <h1>New search</h1>
-  {% if error %}<p class="error">{{ error }}</p>{% endif %}
-  <form method="post" action="/search" class="search">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <select name="kind" aria-label="Search type">
-      <option value="auto">Auto-detect</option>
-      {% for k in text_kinds %}<option value="{{ k }}">{{ kinds[k] }}</option>{% endfor %}
-    </select>
-    <input name="query" placeholder="username, email, phone number or full name" required autofocus>
-    <button>Trace</button>
-  </form>
-  <h2>Locate a photo</h2>
-  {% if image_error %}<p class="error">{{ image_error }}</p>{% endif %}
-  <form method="post" action="/locate" enctype="multipart/form-data" class="upload">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="file" name="file" accept="image/*,.heic,.heif" required aria-label="Photo">
-    <input name="note" placeholder="Optional context, e.g. 'posted from a holiday in 2023'" maxlength="2000">
-    <button>Locate</button>
-  </form>
-  <p class="muted small">Metadata and GeoCLIP run on this server. If Claude is on, the photo is sent to Anthropic. If Gemini is on, it goes to Google, which keeps free-tier content to improve its products. A Google Vision key also sends it to Google.</p>
-  <ul class="modules">
-    {% for m, ok, reason in modules %}
-    <li class="{{ 'on' if ok else 'off' }}"><strong>{{ m.label }}</strong> <span class="muted">({{ m.kinds|join(', ') }})</span>{% if not ok %} <span class="muted">{{ reason }}</span>{% endif %}</li>
-    {% endfor %}
-  </ul>
-</section>
+<main class="ws">
+  <aside class="panel left" id="search">
+    <div class="ph"><h2>New search</h2></div>
+    <div class="sec">
+      {% if error %}<p class="callout danger">{{ icon('error') }}<span>{{ error }}</span></p>{% endif %}
+      <form method="post" action="/search" class="stack">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <label class="fg">Search type
+          <span class="select"><select name="kind" aria-label="Search type">
+            <option value="auto">Auto-detect</option>
+            {% for k in text_kinds %}<option value="{{ k }}">{{ kinds[k] }}</option>{% endfor %}
+          </select></span></label>
+        <label class="igroup">{{ icon('search') }}<input class="input mono" name="query" placeholder="username, email, phone or full name" required autofocus spellcheck="false" aria-label="Query"></label>
+        <button class="btn primary wide">{{ icon('graph') }}Trace</button>
+      </form>
+    </div>
+    <div class="ph"><h2>Locate a photo</h2></div>
+    <div class="sec">
+      {% if image_error %}<p class="callout danger">{{ icon('error') }}<span>{{ image_error }}</span></p>{% endif %}
+      <form method="post" action="/locate" enctype="multipart/form-data" class="stack">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <label class="file">{{ icon('media') }}<input type="file" name="file" accept="image/*,.heic,.heif" required aria-label="Photo"></label>
+        <input class="input" name="note" placeholder="Optional context, e.g. 'posted from a holiday in 2023'" maxlength="2000" aria-label="Context">
+        <button class="btn wide">{{ icon('map-marker') }}Locate</button>
+      </form>
+      <p class="note">Metadata and GeoCLIP run on this server. If Claude is on, the photo is sent to Anthropic. If Gemini is on, it goes to Google, which keeps free-tier content to improve its products. A Google Vision key also sends it to Google.</p>
+    </div>
+  </aside>
 
-<section class="card">
-  <h2>Cases</h2>
-  {% if not cases %}<p class="muted">No searches yet.</p>{% else %}
-  <table>
-    <thead><tr><th>#</th><th>Type</th><th>Query</th><th>Findings</th><th>Started (UTC)</th></tr></thead>
-    <tbody>
-    {% for c in cases %}
-      <tr>
-        <td>{{ c.id }}</td>
-        <td>{{ kinds.get(c.kind, c.kind) }}</td>
-        <td><a href="/cases/{{ c.id }}">{{ case_title(c) }}</a>{% if c.parent_id %} <span class="muted">from #{{ c.parent_id }}</span>{% endif %}</td>
-        <td>{{ c.finding_count }}{% if c.active %} <span class="pill running">running</span>{% endif %}</td>
-        <td>{{ c.created_at }}</td>
-      </tr>
-    {% endfor %}
-    </tbody>
-  </table>
-  {% endif %}
-</section>
+  <section class="center" id="cases">
+    <div class="tool">
+      <span class="tool-title">{{ icon('folder-close') }}Cases</span>
+      <span class="sp"></span>
+      <span class="small muted">{{ cases|length }} case{{ '' if cases|length == 1 else 's' }}</span>
+    </div>
+    <div class="scroll pad">
+      {% if not cases %}
+      <div class="empty">{{ icon('search') }}<h3>No searches yet</h3><p class="muted">Run a trace on the left to start a case.</p></div>
+      {% else %}
+      <table class="table">
+        <thead><tr><th>#</th><th>Type</th><th>Query</th><th>Findings</th><th class="hide-s">Started (UTC)</th></tr></thead>
+        <tbody>
+        {% for c in cases %}
+          <tr>
+            <td class="muted">{{ c.id }}</td>
+            <td><span class="tag min">{{ kinds.get(c.kind, c.kind) }}</span></td>
+            <td class="q"><a href="/cases/{{ c.id }}">{{ case_title(c) }}</a>{% if c.parent_id %} <span class="muted small">from #{{ c.parent_id }}</span>{% endif %}</td>
+            <td>{{ c.finding_count }}{% if c.active %} <span class="tag warn">running</span>{% endif %}</td>
+            <td class="muted hide-s">{{ c.created_at }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      {% endif %}
+    </div>
+  </section>
+
+  <aside class="panel right" id="modules">
+    <div class="ph"><h2>Modules</h2><span class="small muted">{{ modules|selectattr(1)|list|length }} of {{ modules|length }} on</span></div>
+    <ul class="list scroll">
+      {% for m, ok, reason in modules %}
+      <li class="row{{ '' if ok else ' off' }}">{{ icon('tick-circle' if ok else 'disable') }}<div class="t"><b>{{ m.label }}</b><span>{{ m.kinds|join(', ') }}{% if not ok %} · {{ reason }}{% endif %}</span></div><span class="tag {{ 'ok' if ok else 'min' }}">{{ 'On' if ok else 'Off' }}</span></li>
+      {% endfor %}
+    </ul>
+  </aside>
+</main>
 {% endblock %}
