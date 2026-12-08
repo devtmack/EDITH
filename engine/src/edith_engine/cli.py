@@ -17,6 +17,7 @@ from .profiles import build_profile
 from .seeds import detect
 from .runner import RunConfig, Runner
 from .sources.github import GitHubEmailSource, GitHubUsernameSource
+from .sources.github_name import GitHubNameSource
 from .sources.leads import EmailLeadsSource, NameLeadsSource
 from .sources.gravatar import GravatarSource
 from .sources.phonenumber import PhoneNumberSource
@@ -41,6 +42,7 @@ def default_sources():
         PhoneNumberSource(),
         GitHubEmailSource(),
         GitHubUsernameSource(),
+        GitHubNameSource(),
         GitLabSource(),
         RedditSource(),
         HackerNewsSource(),
