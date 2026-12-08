@@ -78,6 +78,9 @@ docs/
 
 ## Running
 
+Quick try: `./scripts/try.sh torvalds` runs one search and prints the card; the first run makes `.venv` and installs the engine.
+Any username, email, phone or name works, and extra flags go to `python -m edith_engine.cli` (e.g. `--depth 1`).
+
 This machine's Python 3.12 is a relocated build, so venvs and plain `pytest` do not work.
 Use the `.pydeps` pattern:
 
