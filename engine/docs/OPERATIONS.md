@@ -181,3 +181,21 @@ order:
 3. **Is the token refused?** If `/healthz` works but the sketch log shows
    `HTTPStatusError` with 401, the engine has `EDITH_ENGINE_TOKEN` set and Flowsint is not
    sending it (gap 3).
+
+
+## Build constraints (verified 2026-12-08)
+
+**Do not `pip install` the Flowsint workspace.** `flowsint-enrichers` depends on
+`reconcrawl`, `recontrack` and `maigret`, which are declared only as `[tool.uv.sources]` git
+references — they are not on PyPI, and `pip` does not read that table. A plain
+`pip install ./flowsint/flowsint-enrichers` fails with `No matching distribution found for
+reconcrawl`, and `flowsint-core` depends on `flowsint-enrichers`, so installing core fails too.
+
+The images are correct because they build with `uv sync --frozen` (`flowsint-api/Dockerfile`),
+which does honour the git sources. Two consequences for deployment:
+
+- The first build needs **network access to GitHub** for those three git dependencies; the
+  server must be able to reach them, and a failed fetch looks like a generic build error.
+- Local verification of the Flowsint packages outside Docker requires `uv`, not pip.
+
+The engine itself has no such constraint: `pip install "./engine[dev]"` is enough.
