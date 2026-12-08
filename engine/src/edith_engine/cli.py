@@ -19,6 +19,7 @@ from .runner import RunConfig, Runner
 from .sources.github import GitHubEmailSource, GitHubUsernameSource
 from .sources.leads import EmailLeadsSource, NameLeadsSource
 from .sources.gravatar import GravatarSource
+from .sources.pgp import OpenPgpKeysSource, ProtonKeysSource, UbuntuKeysSource
 from .sources.phonenumber import PhoneNumberSource
 from .sources.username_sweep import (
     DevToSource,
@@ -49,6 +50,9 @@ def default_sources():
         KeybaseSource(),
         DockerHubSource(),
         XposedOrNotSource(),
+        OpenPgpKeysSource(),
+        ProtonKeysSource(),
+        UbuntuKeysSource(),
         WebsiteSource(),
         NameLeadsSource(),
         EmailLeadsSource(),
