@@ -183,3 +183,14 @@ def test_an_entity_can_be_forgotten(client):
     assert body["claims"] >= 1
     assert client.get(f"/api/entities/{account['id']}").status_code == 404
     assert client.delete(f"/api/entities/{account['id']}").status_code == 404
+
+
+def test_run_events_streams_the_final_state(client):
+    body = client.post("/api/runs", json={"query": "a@b.co"}).json()
+    with client.stream("GET", f"/api/runs/{body['run_id']}/events") as response:
+        assert response.status_code == 200
+        assert response.headers["content-type"].startswith("text/event-stream")
+        first = next(response.iter_lines())
+    assert first.startswith("data: ")
+    assert '"status": "complete"' in first
+    assert client.get("/api/runs/nope/events").status_code == 404
