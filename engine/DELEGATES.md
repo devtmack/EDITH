@@ -44,17 +44,15 @@ New `engine/docs/OPERATIONS.md`: putting the engine and the Flowsint stack on on
 restoring `/data`, rotating the engine token, upgrading, and the first three things to check
 when the UI says the engine is unreachable. Read `ARCHITECTURE.md` and `UPSTREAM.md` first.
 
-### C5 — red-team the confidence model · ~1h · research, no repo needed
+## CLAIMED
+
+- C5 — red-team the confidence model — CLAIMED — ChatGPT — 2026-12-08T21:03Z — research/c5-confidence-review
 
 Read `engine/ARCHITECTURE.md` §4, `engine/src/edith_engine/model/confidence.py`, and
 `engine/docs/research/C1-maigret-confidence.md`. Find the cases where the numbers mislead —
 e.g. one platform-observed handle at 0.63, two weak third-party hits outscoring a single
 strong one, `no` marks that should propagate further. Give 5–8 worked examples with the
 arithmetic, and a concrete proposed change for each. No code.
-
-## CLAIMED
-
-(none)
 
 ## DONE — awaiting lead review
 
