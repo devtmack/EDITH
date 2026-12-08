@@ -88,6 +88,8 @@ edith/              engine (Python, FastAPI JSON API)
   db.py             SQLite: cases, jobs, findings
   correlate.py      cross-checking, identity picture, pivots
   graph.py, inputs.py
+  enrich.py         profile fields (pictures, dates, bio, counts) into one shape
+  avatars.py        fetches profile pictures for the site, public addresses only
   modules/          one file per lookup module
   profiles/         encrypted per-person profile store and identifier graph
   geo/              photo metadata, geolocation backends, OSM and Google clients, scoring
@@ -159,6 +161,8 @@ cd web && npm test        # site and Pages Function (node --test, no dependencie
 
 Subclass `edith.modules.Module`, set `name`, `label` and `kinds`, return a
 `ModuleResult` of `Finding`s from `run`, and add it to `all_modules()`. Names,
-usernames, emails, links and locations go in a finding's `data` under those keys for
-cross-checking. Photo modules take the `image` kind. A new geolocation backend is a
+usernames, emails, phones, links and locations go in a finding's `data` under those
+keys for cross-checking. Profile pictures go under `avatars`, dated activity under
+`events` (`[{"date", "what"}]`), plus `bio`, `stats` and `work`; `edith.enrich`
+turns a site's raw profile fields into these keys. Photo modules take the `image` kind. A new geolocation backend is a
 function in `edith/geo/pipeline.py`'s `REASONERS` returning an `AgentResult`.

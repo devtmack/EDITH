@@ -8,6 +8,9 @@
 - Marks a breach "confirmed" when two breach sources (XposedOrNot and paid
   HIBP) both list the email in it, and raises its confidence one level.
 - Suggests pivots: identifiers not searched yet.
+- Gathers the profile pictures and the dated events (sign-ups, last active,
+  key and commit dates, breaches) from every finding, for the photo strip and
+  the activity timeline.
 """
 
 from __future__ import annotations
@@ -18,7 +21,8 @@ from dataclasses import dataclass, field
 from urllib.parse import urlparse
 
 from .db import Database
-from .inputs import EMAIL_RE, NAME_RE, USERNAME_RE
+from .enrich import parse_date
+from .inputs import EMAIL_RE, NAME_RE, PHONE_RE, USERNAME_RE, InvalidQuery, normalize_phone
 
 _UP = {"low": "medium", "medium": "high", "high": "high"}
 BREACH_MODULES = {"hibp", "xposedornot"}
@@ -60,6 +64,11 @@ def _domain(f: dict) -> str:
     return d
 
 
+IDENTIFIER_KEYS = ("names", "usernames", "emails", "phones", "links", "locations")
+MAX_AVATARS = 48
+MAX_EVENTS = 300
+
+
 @dataclass
 class Profile:
     cases: list[dict] = field(default_factory=list)
@@ -67,14 +76,36 @@ class Profile:
     corroborated: dict[str, list[str]] = field(default_factory=dict)
     corroborated_breaches: dict[str, list[str]] = field(default_factory=dict)
     pivots: list[tuple[str, str]] = field(default_factory=list)
+    # [{"finding_id", "n", "site", "url", "module", "confidence"}]: n indexes the finding's data["avatars"]
+    avatars: list[dict] = field(default_factory=list)
+    # [{"date", "what", "site", "url", "module", "confidence", "case_id"}], oldest first
+    timeline: list[dict] = field(default_factory=list)
+
+
+def _events(f: dict, case_id: int) -> list[dict]:
+    base = {"site": f["site"], "url": f.get("url") or "", "module": f["module"],
+            "confidence": f["confidence"], "case_id": case_id}
+    out = []
+    if f["module"] in BREACH_MODULES:
+        d = parse_date(f["data"].get("breach_date"))
+        if d:
+            out.append({**base, "date": d, "what": "Email in a data breach"})
+        return out
+    for e in f["data"].get("events") or []:
+        if isinstance(e, dict) and e.get("date") and e.get("what"):
+            d = parse_date(e["date"])
+            if d:
+                out.append({**base, "date": d, "what": str(e["what"])})
+    return out
 
 
 def build_profile(db: Database, case_id: int) -> Profile:
     cases = case_tree(db, case_id)
     searched = {(c["kind"], c["query"].lower()) for c in cases}
-    sources: dict[str, dict[str, set]] = {
-        k: defaultdict(set) for k in ("names", "usernames", "emails", "links", "locations")
-    }
+    sources: dict[str, dict[str, set]] = {k: defaultdict(set) for k in IDENTIFIER_KEYS}
+    avatars: list[dict] = []
+    seen_avatars: set[str] = set()
+    timeline: dict[tuple, dict] = {}
     domain_sources: dict[str, set] = defaultdict(set)
     candidates: list[tuple[str, str]] = []
     breach_sources: dict[str, set] = defaultdict(set)
@@ -96,6 +127,13 @@ def build_profile(db: Database, case_id: int) -> Profile:
                     v = str(v).strip()
                     if v:
                         sources[key][v].add((f["module"], f["site"]))
+            for n, url in enumerate(f["data"].get("avatars") or []):
+                if isinstance(url, str) and url not in seen_avatars and len(avatars) < MAX_AVATARS:
+                    seen_avatars.add(url)
+                    avatars.append({"finding_id": f["id"], "n": n, "site": f["site"], "url": f.get("url") or "",
+                                    "module": f["module"], "confidence": f["confidence"]})
+            for e in _events(f, c["id"]):
+                timeline.setdefault((e["date"], e["what"], e["site"]), e)
 
     identifiers = {
         k: sorted(((v, len(s)) for v, s in vals.items()), key=lambda x: (-x[1], x[0].lower()))
@@ -117,6 +155,14 @@ def build_profile(db: Database, case_id: int) -> Profile:
     for v, _n in identifiers.get("emails", []):
         if EMAIL_RE.match(v) and ("email", v.lower()) not in searched:
             pivots.append(("email", v))
+    for v, _n in identifiers.get("phones", []):
+        if PHONE_RE.match(v) and 7 <= sum(ch.isdigit() for ch in v) <= 15:
+            try:
+                e164 = normalize_phone(v)
+            except InvalidQuery:
+                continue
+            if ("phone", e164.lower()) not in searched and ("phone", e164) not in pivots:
+                pivots.append(("phone", e164))
     for v, _n in identifiers.get("names", []):
         if " " in v.strip() and NAME_RE.match(v) and ("name", v.lower()) not in searched:
             pivots.append(("name", v))
@@ -135,6 +181,8 @@ def build_profile(db: Database, case_id: int) -> Profile:
         corroborated=corroborated,
         corroborated_breaches=corroborated_breaches,
         pivots=pivots[:24],
+        avatars=sorted(avatars, key=lambda a: {"high": 0, "medium": 1}.get(a["confidence"], 2)),
+        timeline=sorted(timeline.values(), key=lambda e: (e["date"], e["what"], e["site"].lower()))[-MAX_EVENTS:],
     )
 
 

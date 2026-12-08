@@ -22,7 +22,9 @@ class Finding:
     confidence: str = "medium"
     summary: str = ""
     # Free-form details. Recognised keys used for cross-checking:
-    #   names, usernames, emails, links, locations: lists of strings
+    #   names, usernames, emails, phones, links, locations: lists of strings
+    #   avatars: profile picture URLs; events: [{"date", "what"}] for the timeline;
+    #   bio, stats, work: profile details (see edith.enrich)
     #   domain: the site's domain
     #   lead: True for search links / ideas rather than confirmed hits
     #   candidates: [[kind, value], ...] identifiers worth searching next
@@ -57,9 +59,12 @@ class Module:
 
 
 def all_modules() -> list[Module]:
+    from .email_duolingo import DuolingoModule
+    from .email_github import GithubEmailModule
     from .email_gravatar import GravatarModule
     from .email_hibp import HibpModule
     from .email_holehe import HoleheModule
+    from .email_pgp import PgpModule
     from .email_xposedornot import XposedOrNotModule
     from .image_geolocate import ImageGeolocateModule
     from .image_metadata import ImageMetadataModule
@@ -73,6 +78,9 @@ def all_modules() -> list[Module]:
         MaigretModule(),
         HoleheModule(),
         GravatarModule(),
+        GithubEmailModule(),
+        DuolingoModule(),
+        PgpModule(),
         XposedOrNotModule(),
         HibpModule(),
         PhoneInfoModule(),

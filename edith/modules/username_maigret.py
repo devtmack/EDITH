@@ -1,4 +1,9 @@
-"""Username search across ~3,000 sites with Maigret (MIT).
+"""Username search across Maigret's site list (MIT): the top 1,000 by default.
+
+Profile pages of found accounts are parsed (and, with Maigret's enrich step, the
+site's own profile API where it has one) for the person's details: name,
+picture, bio, location, sign-up and last-active dates, follower counts, linked
+accounts and links. Those go into the standard keys from `edith.enrich`.
 
 Accuracy notes:
 - Sites Maigret marks as disabled (known broken) are skipped.
@@ -17,6 +22,7 @@ import threading
 from typing import Any
 from urllib.parse import urlparse
 
+from ..enrich import profile_details
 from . import Finding, Module, ModuleResult
 
 _db_lock = threading.Lock()
@@ -77,12 +83,13 @@ def findings_from_results(results: dict[str, dict]) -> ModuleResult:
         url = info.get("url_user") or getattr(status, "site_url_user", "") or ""
         confidence = rate_hit(check_type, bool(info.get("is_similar")), bool(ids))
 
-        names = [str(ids[k]) for k in _NAME_KEYS if ids.get(k)]
-        locations = [str(ids[k]) for k in _LOCATION_KEYS if ids.get(k)]
+        names = list(dict.fromkeys(str(ids[k]) for k in _NAME_KEYS if ids.get(k)))
+        locations = list(dict.fromkeys(str(ids[k]) for k in _LOCATION_KEYS if ids.get(k)))
         usernames = sorted((info.get("ids_usernames") or {}).keys())
         links = list(info.get("ids_links") or [])
         domain = urlparse(getattr(site, "url_main", "") or url).netloc.lower().removeprefix("www.")
-        summary_bits = [n for n in names[:1]] + [loc for loc in locations[:1]]
+        details = profile_details(ids, base_url=url)
+        summary_bits = [n for n in names[:1]] + [loc for loc in locations[:1]] + details.get("work", [])[:1]
         findings.append(
             Finding(
                 site=site_name,
@@ -97,14 +104,18 @@ def findings_from_results(results: dict[str, dict]) -> ModuleResult:
                     "locations": locations,
                     "usernames": usernames,
                     "links": links,
+                    **details,
                     "profile_fields": {k: str(v) for k, v in ids.items()},
                 },
             )
         )
+    counts["with_details"] = sum(1 for f in findings if f.data.get("profile_fields"))
     counts["by_confidence"] = {
         c: sum(1 for f in findings if f.confidence == c) for c in ("high", "medium", "low")
     }
     msg = f"Found on {counts['found']} of {counts['checked']} sites"
+    if counts["with_details"]:
+        msg += f", profile details from {counts['with_details']}"
     if counts["unknown"]:
         msg += f"; {counts['unknown']} couldn't be checked (blocked or timed out)"
     return ModuleResult(findings=findings, stats=counts, message=msg)
@@ -114,7 +125,7 @@ class MaigretModule(Module):
     name = "maigret"
     label = "Accounts by username (Maigret)"
     kinds = ("username",)
-    description = "Checks which sites have an account with this exact username."
+    description = "Checks which sites have an account with this exact username and reads each profile found."
 
     def run(self, query: str, settings) -> ModuleResult:
         from maigret import search
@@ -131,6 +142,7 @@ class MaigretModule(Module):
                 proxy=settings.proxy,
                 timeout=settings.maigret_timeout,
                 is_parsing_enabled=True,
+                is_enrich_enabled=settings.maigret_enrich,
                 id_type="username",
                 no_progressbar=True,
                 retries=1,

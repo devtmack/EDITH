@@ -11,9 +11,12 @@ identifiers to pivot on.
 
 | Module | Input | Source | Cost |
 |---|---|---|---|
-| Accounts by username | username | [Maigret](https://github.com/soxoj/maigret) (MIT), top N of ~3,000 sites | free |
+| Accounts by username | username | [Maigret](https://github.com/soxoj/maigret) (MIT), top 1,000 of its ~11,000 sites, with each found profile read for details | free |
 | Accounts by email | email | [holehe](https://github.com/megadose/holehe) (GPL-3.0), ~120 sites' sign-up forms | free |
 | Gravatar profile | email | Gravatar public profile API | free |
+| GitHub account by email | email | GitHub public commit and user search: the account with this email verified, names used in commits, commit dates, repos | free (token optional) |
+| Duolingo account by email | email | Duolingo's public user API: username, name, picture, sign-up date, country, courses, linked Google/Facebook/phone | free |
+| PGP keys and Proton mailbox | email | keys.openpgp.org, Proton's key server, keyserver.ubuntu.com: names and other addresses on the keys, key dates | free |
 | Breach names | email | XposedOrNot API (MIT), enriched from HIBP's public breach catalog | free, no key, ~100 a day |
 | Breach names, second source | email | Have I Been Pwned API | paid key, off without one |
 | Number details | phone | Google libphonenumber (Apache-2.0): country, region, line type, original carrier, time zones, formats | free, offline |
@@ -27,12 +30,48 @@ Breach results list the breach name, date, size and the types of data it exposed
 (for example passwords, phone numbers, government IDs). EDITH never fetches, stores
 or shows the leaked data itself: no passwords, hashes, cookies or stealer-log contents.
 
+## Profile details
+
+Finding an account is half of it. For every account found, EDITH keeps what the
+profile says about the person, in the same shape whatever the site
+(`edith/enrich.py`): profile pictures, names, bio, location, employer or school,
+follower and post counts, linked accounts and links, and dates (signed up, last
+active, profile edited). Maigret reads them from the profile page and, with its
+enrich step (`EDITH_MAIGRET_ENRICH`, on by default), from the site's own profile
+API where it knows one.
+
+The case page gathers them from the case and its linked cases:
+
+- **Profile pictures.** Every picture found, side by side. The engine fetches each
+  one and sends the browser a re-encoded 256 px JPEG, so the browser never contacts
+  the site and the site's CSP stays `img-src 'self'`. The fetch only connects to
+  public internet addresses (checked on the address actually used, so DNS can't
+  point it at the server's own network or the cloud metadata service), reads at
+  most 5 MB, and keeps pictures in memory only (`edith/avatars.py`). Pictures are
+  shown for you to compare; EDITH does no face matching.
+- **Activity timeline.** Every dated event, oldest first: accounts created, last
+  seen, profile edits, PGP keys made, commits, breaches. Dates are shown as the
+  site gives them (year, month or day). Commit dates come from the author's
+  computer and can be anything; a Proton key's date is about when the mailbox
+  was made.
+- **Phones** found on profiles join names, usernames, emails, locations and links
+  in the identity picture, and become pivots.
+
+The email lookups send the address to GitHub, Duolingo, keys.openpgp.org, Proton
+and keyserver.ubuntu.com, the same way holehe and XposedOrNot already see it.
+
 ## Accuracy
 
 - **Confidence per hit.** Maigret hits are rated by how the site was checked: profile
   page parsed for identity data = high; page-text check = medium; status-code or
   redirect check (prone to soft-404 false positives) = low. holehe and Gravatar hits
-  come straight from the site, so they are high. HIBP: verified breach = high,
+  come straight from the site, so they are high. So do Duolingo's answer, a GitHub
+  account that commits are linked to (GitHub links a commit only when the account
+  has that email verified), and keys on keys.openpgp.org (which shows an address
+  only after its owner confirmed it) and Proton. Commits GitHub can't link to an
+  account, and GitHub profiles found by its email search that don't show the
+  address, are medium; so are keys on keyserver.ubuntu.com, which accepts any key
+  with any address. HIBP: verified breach = high,
   unverified = medium, fabricated or spam list = low. XposedOrNot hits are matched to
   HIBP's public catalog by name (then domain) and rated the same way; a breach the
   catalog doesn't list is medium and labelled. When both breach sources list the
