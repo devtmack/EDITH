@@ -117,11 +117,28 @@ class PinnedTransport(httpx.AsyncBaseTransport):
 
 
 class SafeClient:
-    """Fetch public URLs, capped, with redirects re-validated at every hop."""
+    """Fetch public URLs, capped, with redirects re-validated at every hop.
+
+    One client per instance, lazily created: a throwaway client around a shared
+    transport closes that transport when it exits, which breaks every concurrent
+    caller. Instances are therefore per-event-loop — the runner makes one per run.
+    """
 
     def __init__(self, *, transport: httpx.AsyncBaseTransport | None = None, timeout: httpx.Timeout | None = None) -> None:
         self._transport = transport or PinnedTransport()
         self._timeout = timeout or DEFAULT_TIMEOUT
+        self._client: httpx.AsyncClient | None = None
+
+    def _http(self) -> httpx.AsyncClient:
+        if self._client is None:
+            self._client = httpx.AsyncClient(
+                transport=self._transport,
+                timeout=self._timeout,
+                follow_redirects=True,
+                max_redirects=5,
+                headers={"user-agent": USER_AGENT, "accept": "*/*"},
+            )
+        return self._client
 
     async def __aenter__(self) -> "SafeClient":
         return self
@@ -130,38 +147,31 @@ class SafeClient:
         await self.aclose()
 
     async def aclose(self) -> None:
-        await self._transport.aclose()
+        if self._client is not None:
+            await self._client.aclose()
+        else:
+            await self._transport.aclose()
 
     async def get(self, url: str, *, max_bytes: int = MAX_BYTES, headers: dict[str, str] | None = None) -> httpx.Response:
-        request_headers = {"user-agent": USER_AGENT, "accept": "*/*"}
-        if headers:
-            request_headers.update(headers)
-        async with httpx.AsyncClient(
-            transport=self._transport,
-            timeout=self._timeout,
-            follow_redirects=True,
-            max_redirects=5,
-            headers=request_headers,
-        ) as client:
-            async with client.stream("GET", url) as response:
-                chunks: list[bytes] = []
-                total = 0
-                async for chunk in response.aiter_bytes():
-                    total += len(chunk)
-                    if total > max_bytes:
-                        raise TooLarge(f"{url} exceeded {max_bytes} bytes")
-                    chunks.append(chunk)
-                # aiter_bytes() hands back *decoded* content, so the encoding
-                # headers must go: keeping them makes .text decompress twice.
-                headers = httpx.Headers(response.headers)
-                headers.pop("content-encoding", None)
-                headers.pop("content-length", None)
-                return httpx.Response(
-                    status_code=response.status_code,
-                    headers=headers,
-                    content=b"".join(chunks),
-                    request=response.request,
-                )
+        async with self._http().stream("GET", url, headers=headers) as response:
+            chunks: list[bytes] = []
+            total = 0
+            async for chunk in response.aiter_bytes():
+                total += len(chunk)
+                if total > max_bytes:
+                    raise TooLarge(f"{url} exceeded {max_bytes} bytes")
+                chunks.append(chunk)
+            # aiter_bytes() hands back *decoded* content, so the encoding
+            # headers must go: keeping them makes .text decompress twice.
+            result_headers = httpx.Headers(response.headers)
+            result_headers.pop("content-encoding", None)
+            result_headers.pop("content-length", None)
+            return httpx.Response(
+                status_code=response.status_code,
+                headers=result_headers,
+                content=b"".join(chunks),
+                request=response.request,
+            )
 
     async def get_text(self, url: str, **kw: object) -> str:
         response = await self.get(url, **kw)  # type: ignore[arg-type]

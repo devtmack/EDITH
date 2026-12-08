@@ -30,6 +30,8 @@ a fact.
   probed live for a clean exists/doesn't-exist answer before being added. Reddit is wired but **disabled**: it
   returns 403 to every unauthenticated read (verified), and pretending otherwise just
   produces "couldn't check" noise.
+- **Concurrency** — the sources that accept one entity run in parallel and are persisted in
+  a fixed order, so a username search costs the slowest platform rather than the sum.
 - **Retries** — transient statuses (429/5xx) retry centrally with backoff and honour
   `Retry-After`, charged against the request budget; a source never has to remember.
 - **Suggestions** — a name seed yields plausible handles (`johndoe`, `john.doe`, `jdoe`) and

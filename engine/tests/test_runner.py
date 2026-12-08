@@ -283,3 +283,27 @@ async def test_rate_limiters_are_shared_across_entities_within_a_run():
     limiter = r._limiters["two"]
     assert r._limiter_for(Two()) is limiter, "pacing must persist across entities"
     store.close()
+
+
+async def test_independent_sources_run_concurrently():
+    import asyncio
+    import time
+
+    class Slow(Source):
+        def __init__(self, name):
+            self.meta = SourceMeta(
+                name=name, label=name, accepts=frozenset({Kind.EMAIL}),
+                produces=frozenset({Kind.USERNAME}), cache_ttl=0,
+            )
+
+        async def run(self, subject, ctx):
+            await asyncio.sleep(0.2)
+            return ctx.result()
+
+    store = SqliteStore(":memory:")
+    r = runner(store, [Slow("a"), Slow("b"), Slow("c")])
+    started = time.monotonic()
+    await r.run(Entity(kind=Kind.EMAIL, value="a@b.co"))
+    elapsed = time.monotonic() - started
+    assert elapsed < 0.45, f"three 0.2s sources took {elapsed:.2f}s; they did not overlap"
+    store.close()

@@ -112,6 +112,7 @@ class Runner:
         budget = Budget(self.config.max_requests)
         sources = self._enabled_sources()
         self._limiters = {}  # one limiter per source for the whole run, not per entity
+        self._steps = itertools.count(1)
         started = self._clock()
         report = RunReport(run_id=run_id, seed_id=seed.id, status="complete")
         report.entity_ids.append(seed.id)  # the seed is part of what the run "found"
@@ -152,59 +153,33 @@ class Runner:
                         continue
 
                 report.expanded.append(entity_id)
-                for source in sources:
-                    if entity.kind not in source.meta.accepts:
+                applicable = [s for s in sources if entity.kind in s.meta.accepts]
+
+                # Independent sources run concurrently: a username search should cost the
+                # slowest platform, not the sum of every platform. Budget, the per-source
+                # limiter and the store are all safe under concurrency; the report is only
+                # touched after the gather, in a fixed order.
+                outcomes = await asyncio.gather(
+                    *(self._execute(source, entity, budget) for source in applicable)
+                )
+
+                for source, result, error, exhausted in outcomes:
+                    if exhausted:
+                        report.status, report.reason = "budget", "request budget spent"
+                        report.requests = budget.used
+                        return self._finish(report, started, budget)
+                    if error is not None:
+                        report.errors.append(error)
                         continue
-                    ctx = SourceContext(
-                        source=source.meta,
-                        http=self.http,
-                        budget=budget,
-                        secrets=self.env,
-                        region=self.region,
-                        now=self._now(),
-                        limiter=self._limiter_for(source),
-                    )
-                    before_claims = len(self.store.all_claims())
-                    before_entities = len(self.store.all_entities())
-                    cache_key = f"{source.meta.name}:{entity.kind.value}:{entity.value}"
-                    cached = (
-                        self.store.cache_get(cache_key)
-                        if self.config.use_cache and source.meta.cache_ttl
-                        else None
-                    )
-                    if cached is not None:
-                        result = SourceResult(
-                            entities=[Entity.model_validate(x) for x in cached.get("entities", [])],
-                            claims=[Claim.model_validate(x) for x in cached.get("claims", [])],
-                            stats=dict(cached.get("stats") or {}),
-                        )
-                    else:
-                        try:
-                            result = await source.run(entity, ctx)
-                        except BudgetExceeded:
-                            report.status, report.reason = "budget", "request budget spent"
-                            report.requests = budget.used
-                            return self._finish(report, started, budget)
-                        except Exception as exc:  # a source must not kill the run
-                            report.errors.append(f"{source.meta.name} on {entity.value}: {exc}")
-                            continue
-                        if source.meta.cache_ttl and result.complete:
-                            self.store.cache_set(
-                                cache_key,
-                                {
-                                    "entities": [e.model_dump(mode="json") for e in result.entities],
-                                    "claims": [c.model_dump(mode="json") for c in result.claims],
-                                    "stats": result.stats,
-                                },
-                                source.meta.cache_ttl,
-                            )
+                    if result is None:
+                        continue
 
                     for suggestion in result.stats.get("suggestions") or []:
                         if isinstance(suggestion, dict) and suggestion not in report.suggestions:
                             report.suggestions.append(suggestion)
 
-                    # A source that was blocked or rate-limited must never look
-                    # like a source that found nothing.
+                    # A source that was blocked or rate-limited must never look like a
+                    # source that found nothing.
                     if not result.complete:
                         detail = result.stats.get("status") or result.stats.get("reason") or ""
                         report.incomplete.append(f"{source.meta.name}: {detail}".strip(": "))
@@ -223,13 +198,8 @@ class Runner:
                             publish(c.object_id, depth + 1, self._claim_score(c))
 
                     self.store.step(
-                        run_id,
-                        len(report.expanded),
-                        entity.id,
-                        depth,
-                        source.meta.name,
-                        len(self.store.all_claims()) - before_claims,
-                        len(self.store.all_entities()) - before_entities,
+                        run_id, next(self._steps), entity.id, depth, source.meta.name,
+                        len(result.claims), len(result.entities),
                     )
         except Exception as exc:  # pragma: no cover - defensive
             report.status, report.reason = "error", str(exc)
@@ -243,6 +213,50 @@ class Runner:
             limiter = RateLimiter(source.meta.rate.per_minute)
             self._limiters[source.meta.name] = limiter
         return limiter
+
+    async def _execute(
+        self, source: Source, entity: Entity, budget: Budget
+    ) -> tuple[Source, SourceResult | None, str | None, bool]:
+        """Run one source for one entity. Returns (source, result, error, budget_hit)."""
+        ctx = SourceContext(
+            source=source.meta,
+            http=self.http,
+            budget=budget,
+            secrets=self.env,
+            region=self.region,
+            now=self._now(),
+            limiter=self._limiter_for(source),
+        )
+        cache_key = f"{source.meta.name}:{entity.kind.value}:{entity.value}"
+        cached = (
+            self.store.cache_get(cache_key)
+            if self.config.use_cache and source.meta.cache_ttl
+            else None
+        )
+        if cached is not None:
+            result = SourceResult(
+                entities=[Entity.model_validate(x) for x in cached.get("entities", [])],
+                claims=[Claim.model_validate(x) for x in cached.get("claims", [])],
+                stats=dict(cached.get("stats") or {}),
+            )
+            return source, result, None, False
+        try:
+            result = await source.run(entity, ctx)
+        except BudgetExceeded:
+            return source, None, None, True
+        except Exception as exc:  # a source must not kill the run
+            return source, None, f"{source.meta.name} on {entity.value}: {exc}", False
+        if source.meta.cache_ttl and result.complete:
+            self.store.cache_set(
+                cache_key,
+                {
+                    "entities": [e.model_dump(mode="json") for e in result.entities],
+                    "claims": [c.model_dump(mode="json") for c in result.claims],
+                    "stats": result.stats,
+                },
+                source.meta.cache_ttl,
+            )
+        return source, result, None, False
 
     def _claim_score(self, claim: Claim) -> float:
         return self.store.assess(claim.subject_id, claim.predicate.value, claim.target).score
