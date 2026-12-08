@@ -124,7 +124,9 @@ class TwilioLookupSource(Source):
                     if person is not None:
                         ctx.claim(
                             subject, Predicate.HAS_NAME, person,
-                            basis=Basis.PLATFORM, match=Match.EXACT, url=url,
+                            # A CNAM record is a carrier's note about the line, often
+                            # stale or a business name: a name match, not an identity.
+                            basis=Basis.PLATFORM, match=Match.NAME, url=url,
                             raw="Twilio caller name (CNAM)",
                         )
                 stats["caller_name"] = name

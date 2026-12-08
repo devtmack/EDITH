@@ -17,15 +17,6 @@ Keep the shape of each line exactly: `- D<n> — <title> — <state> — <who> �
 
 ## OPEN
 
-### D8 — one-command demo · ~20m · code
-
-New `engine/scripts/try.sh`: `./scripts/try.sh torvalds` should run one search and print the
-card without the user knowing anything about Python. Create a `.venv` and
-`pip install -e ".[dev]"` if `edith_engine` is not importable, then exec
-`python -m edith_engine.cli "$@"`. Must work on a normal machine (this Mac's relocated Python is
-a special case: detect a broken venv and print the `PYTHONHOME` workaround instead of failing
-cryptically). Add two lines to the README. No engine code changes.
-
 ### C6 — mirror and canonical-platform taxonomy · ~1h · research, no repo
 
 Maigret lists mirrors and monitoring front-ends as their own sites (`nitter.net`,
@@ -38,13 +29,11 @@ decides how to apply it.
 
 ## CLAIMED
 
-- D5 — two more username platforms — CLAIMED — Claude Duet — 2026-12-08T21:15Z — PR into engine/v2
-- D6 — Twilio Lookup — CLAIMED — Claude Duet — 2026-12-08T21:15Z — PR into engine/v2
-- D7 — operations runbook — CLAIMED — Claude Duet — 2026-12-08T21:15Z — PR into engine/v2
+(none)
 
 ## DONE — awaiting lead review
 
-- C5 — red-team the confidence model — DONE — ChatGPT — 2026-12-08T21:05Z — research/c5-confidence-review ([PR #22](https://github.com/devtmack/EDITH/pull/22), 220 tests passed offline)
+(none)
 
 ## Conventions, in one screen
 

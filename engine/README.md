@@ -26,7 +26,8 @@ a fact.
   answer, and connects to the pinned IP, so a rebinding name cannot reach metadata or
   the LAN.
 - **Sources** — Gravatar, libphonenumber, GitHub (commit-email, profile, exact-name search), PGP keyservers (openpgp/Proton/Ubuntu, each at its own trust tier), GitLab, Hacker
-  News, npm, dev.to, Keybase and Docker Hub. All JSON-API platforms, no scraping; each was
+  News, npm, dev.to, Keybase, Docker Hub, crates.io and Bitbucket; Twilio Lookup
+  (paid, off without keys) for the current carrier and US caller name. All JSON-API platforms, no scraping; each was
   probed live for a clean exists/doesn't-exist answer before being added. Reddit is wired but **disabled**: it
   returns 403 to every unauthenticated read (verified), and pretending otherwise just
   produces "couldn't check" noise.

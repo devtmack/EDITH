@@ -108,7 +108,7 @@ def test_caller_name_only_when_enabled():
     [name] = [e for e in on.entities if e.kind is Kind.NAME]
     assert name_claim.subject_id == subject.id
     assert name_claim.object_id == name.id
-    assert name_claim.match is Match.EXACT
+    assert name_claim.match is Match.NAME, "CNAM is a name record, not an identity"
     assert name_claim.basis is Basis.PLATFORM
     assert on.stats["caller_type"] == "CONSUMER"
 
