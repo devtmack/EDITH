@@ -7,7 +7,11 @@ contains no logic of its own that a test would want to reach past.
 
 from __future__ import annotations
 
-from fastapi import FastAPI, HTTPException
+import hmac
+import os
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from .model import Kind, Status
@@ -34,6 +38,20 @@ class ConfirmRequest(BaseModel):
 class MergeRequest(BaseModel):
     entity_ids: list[str]
     label: str = ""
+
+
+def _authorized(request: Request) -> bool:
+    """Optional shared secret. Off unless EDITH_ENGINE_TOKEN is set.
+
+    The engine binds loopback and, in compose, shares a private network with the UI. This
+    is defence in depth for the day that assumption breaks — a misconfigured proxy, a
+    sidecar, a container that should not be talking to it.
+    """
+    expected = os.getenv("EDITH_ENGINE_TOKEN", "")
+    if not expected:
+        return True
+    sent = request.headers.get("authorization", "")
+    return hmac.compare_digest(sent, f"Bearer {expected}")
 
 
 def _edge_json(store: Store, claim) -> dict[str, object]:
@@ -67,6 +85,12 @@ def _entity_json(entity) -> dict[str, object]:
 def create_app(store: Store, sources: list[Source], *, http=None, region: str = "US") -> FastAPI:
     app = FastAPI(title="EDITH engine", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.store = store
+
+    @app.middleware("http")
+    async def require_token(request: Request, call_next):
+        if request.url.path != "/healthz" and not _authorized(request):
+            return JSONResponse({"error": "engine token required"}, status_code=401)
+        return await call_next(request)
 
     @app.get("/healthz")
     def healthz() -> dict[str, bool]:

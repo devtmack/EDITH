@@ -184,6 +184,12 @@ If a ported enricher already duplicates one of these, the cheapest path is to re
 body with an engine call and keep its class name, so the UI registration and any saved flows
 survive.
 
+## Decided: `nodeKey` for identity, `nodeLabel` for display
+
+The open question below is settled — see `docs/reviews/PR18.md`, "Task D — decided".
+`nodeKey` is the merge key, `nodeLabel` is the canvas text, and they are different fields.
+Do this before any real investigation data exists; afterwards it needs a backfill.
+
 ## Open question for the UI owner
 
 `nodeLabel` is both the identity key and the text drawn on the canvas. If the canvas must

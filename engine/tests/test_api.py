@@ -115,3 +115,20 @@ def test_merge_endpoint_collapses_identifiers(client):
     assert client.get(f"/api/profiles/{body['person_id']}").status_code == 200
 
     assert client.post("/api/merge", json={"entity_ids": [ids[0]]}).status_code == 400
+
+
+def test_engine_token_is_enforced_only_when_set(monkeypatch):
+    store = SqliteStore(":memory:")
+    app = create_app(store, [EmailToUsername()])
+
+    monkeypatch.delenv("EDITH_ENGINE_TOKEN", raising=False)
+    with TestClient(app) as c:
+        assert c.get("/api/sources").status_code == 200
+
+    monkeypatch.setenv("EDITH_ENGINE_TOKEN", "s3cret")
+    with TestClient(app) as c:
+        assert c.get("/api/sources").status_code == 401
+        assert c.get("/healthz").status_code == 200
+        assert c.get("/api/sources", headers={"authorization": "Bearer wrong"}).status_code == 401
+        assert c.get("/api/sources", headers={"authorization": "Bearer s3cret"}).status_code == 200
+    store.close()
