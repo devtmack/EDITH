@@ -1,0 +1,130 @@
+{
+  "run_id": "fixture_torvalds_d2",
+  "status": "complete",
+  "reason": "",
+  "expanded": [
+    "username_c7ee",
+    "account_5a1c"
+  ],
+  "entities": [
+    {
+      "id": "username_c7ee",
+      "kind": "username",
+      "value": "torvalds",
+      "display": "torvalds",
+      "attrs": {}
+    },
+    {
+      "id": "account_5a1c",
+      "kind": "account",
+      "value": "github.com:torvalds",
+      "display": "github.com:torvalds",
+      "attrs": {}
+    },
+    {
+      "id": "name_7d02",
+      "kind": "name",
+      "value": "linus torvalds",
+      "display": "Linus Torvalds",
+      "attrs": {}
+    },
+    {
+      "id": "organization_31be",
+      "kind": "organization",
+      "value": "linux foundation",
+      "display": "Linux Foundation",
+      "attrs": {}
+    },
+    {
+      "id": "location_9a40",
+      "kind": "location",
+      "value": "portland, or",
+      "display": "Portland, OR",
+      "attrs": {}
+    },
+    {
+      "id": "avatar_e5f1",
+      "kind": "avatar",
+      "value": "https://avatars.githubusercontent.com/u/fixture",
+      "display": "",
+      "attrs": {}
+    }
+  ],
+  "edges": [
+    {
+      "id": "clm_1",
+      "subject": "username_c7ee",
+      "predicate": "has_account",
+      "object": "account_5a1c",
+      "value": null,
+      "score": 0.63,
+      "label": "possible",
+      "status": "unset",
+      "source": "github_username",
+      "url": "https://github.com/torvalds",
+      "raw": "",
+      "observations": 1
+    },
+    {
+      "id": "clm_2",
+      "subject": "account_5a1c",
+      "predicate": "has_name",
+      "object": "name_7d02",
+      "value": null,
+      "score": 0.72,
+      "label": "possible",
+      "status": "unset",
+      "source": "github_username",
+      "url": "https://github.com/torvalds",
+      "raw": "",
+      "observations": 1
+    },
+    {
+      "id": "clm_3",
+      "subject": "account_5a1c",
+      "predicate": "works_at",
+      "object": "organization_31be",
+      "value": null,
+      "score": 0.72,
+      "label": "possible",
+      "status": "unset",
+      "source": "github_username",
+      "url": "https://github.com/torvalds",
+      "raw": "",
+      "observations": 1
+    },
+    {
+      "id": "clm_4",
+      "subject": "account_5a1c",
+      "predicate": "located_in",
+      "object": "location_9a40",
+      "value": null,
+      "score": 0.72,
+      "label": "possible",
+      "status": "unset",
+      "source": "github_username",
+      "url": "https://github.com/torvalds",
+      "raw": "",
+      "observations": 1
+    },
+    {
+      "id": "clm_5",
+      "subject": "account_5a1c",
+      "predicate": "has_avatar",
+      "object": "avatar_e5f1",
+      "value": null,
+      "score": 0.72,
+      "label": "possible",
+      "status": "unset",
+      "source": "github_username",
+      "url": "https://github.com/torvalds",
+      "raw": "",
+      "observations": 1
+    }
+  ],
+  "incomplete": [
+    "reddit_username: 403",
+    "npm_username: 401"
+  ],
+  "errors": []
+}
