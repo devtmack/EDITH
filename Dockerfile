@@ -1,4 +1,5 @@
-# EDITH container. Builds on x86 and on ARM (Oracle Ampere A1).
+# EDITH engine container (the JSON API; the website is on Cloudflare Pages).
+# Builds on x86 and on ARM.
 #   docker compose up -d --build        (see docs/DEPLOY.md)
 FROM python:3.12-slim-bookworm
 

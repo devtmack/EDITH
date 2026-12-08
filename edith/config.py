@@ -53,6 +53,8 @@ class Settings:
     twilio_account_sid: str | None = None
     twilio_auth_token: str | None = None
     twilio_caller_name: bool = False
+    access_team_domain: str = ""
+    access_aud: str = ""
 
     @classmethod
     def from_env(cls, env_file: str | None = ".env") -> "Settings":
@@ -78,7 +80,13 @@ class Settings:
             twilio_account_sid=e("TWILIO_ACCOUNT_SID") or None,
             twilio_auth_token=e("TWILIO_AUTH_TOKEN") or None,
             twilio_caller_name=_bool(e("TWILIO_CALLER_NAME")),
+            access_team_domain=e("EDITH_ACCESS_TEAM_DOMAIN") or "",
+            access_aud=e("EDITH_ACCESS_AUD") or "",
         )
+
+    @property
+    def access_on(self) -> bool:
+        return bool(self.access_team_domain and self.access_aud)
 
     def problems(self) -> list[str]:
         """Config errors that must be fixed before the app will start."""
@@ -87,4 +95,6 @@ class Settings:
             out.append("EDITH_PASSWORD_HASH is not set (run: python -m edith hash-password)")
         if len(self.secret_key) < 32:
             out.append("EDITH_SECRET_KEY is missing or shorter than 32 characters")
+        if bool(self.access_team_domain) != bool(self.access_aud):
+            out.append("Set both EDITH_ACCESS_TEAM_DOMAIN and EDITH_ACCESS_AUD, or neither")
         return out

@@ -1,0 +1,9 @@
+{
+  "name": "edith-web",
+  "private": true,
+  "type": "module",
+  "description": "EDITH's website: static pages on Cloudflare Pages plus the /api proxy function.",
+  "scripts": {
+    "test": "node --test"
+  }
+}
