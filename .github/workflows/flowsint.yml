@@ -1,0 +1,51 @@
+name: flowsint
+
+# Flowsint (EDITH's UI and graph) and EDITH's changes to it. See flowsint/UPSTREAM.md.
+
+on:
+  push:
+    branches: [main]
+    paths: ["flowsint/**", ".github/workflows/flowsint.yml"]
+  pull_request:
+    paths: ["flowsint/**", ".github/workflows/flowsint.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: flowsint
+    env:
+      # Placeholders: modules read these at import. Nothing connects to them.
+      AUTH_SECRET: ci-only-not-a-secret-ci-only-not-a-secret
+      MASTER_VAULT_KEY_V1: "base64:qnHTmwYb+uoygIw9MsRMY22vS5YPchY+QOi/E79GAvM="
+      REDIS_URL: redis://127.0.0.1:1/0
+      DATABASE_URL: postgresql://ci:ci@127.0.0.1:1/ci
+      NEO4J_URI_BOLT: bolt://127.0.0.1:1
+      NEO4J_USERNAME: neo4j
+      NEO4J_PASSWORD: ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --frozen --all-packages --all-groups --python 3.12
+      - name: EDITH's files pass ruff
+        run: >-
+          uv run --frozen ruff check
+          flowsint-types/src/flowsint_types/person_osint.py
+          flowsint-enrichers/src/flowsint_enrichers/person_osint
+          flowsint-api/app/edith_guard.py flowsint-api/app/edith_owner.py
+      - name: flowsint-types
+        working-directory: flowsint/flowsint-types
+        run: uv run --frozen pytest -q
+      - name: flowsint-core
+        working-directory: flowsint/flowsint-core
+        run: uv run --frozen pytest -q
+      - name: flowsint-enrichers
+        working-directory: flowsint/flowsint-enrichers
+        run: uv run --frozen pytest -q
+      - name: flowsint-api
+        working-directory: flowsint/flowsint-api
+        run: uv run --frozen pytest -q

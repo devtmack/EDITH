@@ -56,6 +56,7 @@ edith/geo/           photo metadata, geolocation backends, scoring
 web/public/          app.js (whole site), style.css, icons.js, index.html, _headers, _redirects
 web/functions/api/   Pages Function: checks Access, forwards /api/*
 tests/  web/test/    engine pytest, site node tests
+flowsint/            Flowsint (UI + graph) with EDITH's enrichers and locks; see flowsint/UPSTREAM.md
 deploy/  compose.yaml  Dockerfile   server setup, auto-update, CI checks
 ```
 

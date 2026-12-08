@@ -35,6 +35,7 @@ from flowsint_core.imports import (
     FileParseResult,
     create_import_service,
 )
+from flowsint_enrichers.person_osint._review import review_state_in, sync_review
 
 router = APIRouter()
 
@@ -275,10 +276,20 @@ def edit_node(
     current_user: Profile = Depends(get_current_user),
 ) -> Dict[str, Any]:
     service = create_sketch_service(db)
+    # EDITH patch: a review mark (yes/no/maybe/unset) is checked here and, once the
+    # node is saved, sent to the EDITH engine for the claims behind the node.
+    try:
+        review_state = review_state_in(node_edit.updates)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     try:
         result: Dict[str, Any] = service.update_node(
             UUID(sketch_id), current_user.id, node_edit.nodeId, node_edit.updates
         )
+        if review_state is not None:
+            background_tasks.add_task(
+                sync_review, sketch_id, node_edit.nodeId, review_state
+            )
         return result
     except NotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e))

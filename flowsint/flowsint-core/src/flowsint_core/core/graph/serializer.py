@@ -81,7 +81,13 @@ class GraphSerializer:
             cleaned_props = {
                 k: v for k, v in properties.items() if k not in invalid_fields
             }
-            return DetectedType(**cleaned_props)
+            try:
+                return DetectedType(**cleaned_props)
+            except ValidationError:
+                # EDITH patch: a node missing a required field (a free-text
+                # Location with no city or ZIP, say) is shown as stored rather
+                # than failing the whole sketch.
+                return DetectedType.model_construct(**properties)
 
     @staticmethod
     def graph_node_to_flowsint_type(node: GraphNode) -> FlowsintType:

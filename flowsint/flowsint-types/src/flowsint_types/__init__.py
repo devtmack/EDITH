@@ -33,6 +33,15 @@ from .leak import Leak
 from .malware import Malware
 from .message import Message
 from .organization import Organization
+from .person_osint import (
+    PersonAccount,
+    PersonBreach,
+    PersonEmail,
+    PersonLocation,
+    PersonOrganization,
+    PersonPerson,
+    PersonPhone,
+)
 from .phone import Phone
 from .phrase import Phrase
 from .port import Port
@@ -107,6 +116,13 @@ __all__ = [
     "flowsint_type",
     "get_type",
     "FlowsintType",
+    "PersonAccount",
+    "PersonBreach",
+    "PersonEmail",
+    "PersonLocation",
+    "PersonOrganization",
+    "PersonPerson",
+    "PersonPhone",
 ]
 
 

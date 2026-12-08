@@ -31,6 +31,11 @@ origins = [
 
 app = FastAPI(ignore_trailing_slash=True, redirect_slashes=False)
 
+# EDITH patch: owner-only locks (Access check, closed sign-up, login throttle, ...).
+from app.edith_guard import install as edith_guard  # noqa: E402
+
+edith_guard(app)
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origins,
