@@ -25,6 +25,12 @@ echo "Updating $local_rev -> $remote_rev"
 git merge --ff-only "origin/$BRANCH"
 
 docker compose build edith
-docker compose up -d --remove-orphans
+# The tunnel only starts once its token is in .env; without one cloudflared would
+# restart in a loop.
+if grep -Eq "^TUNNEL_TOKEN=['\"]?[^'\"[:space:]]" .env; then
+  docker compose up -d --remove-orphans
+else
+  docker compose up -d --remove-orphans edith
+fi
 docker image prune -f >/dev/null
 echo "Now on $(git rev-parse --short HEAD)"

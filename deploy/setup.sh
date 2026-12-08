@@ -40,9 +40,6 @@ say "Making the data folder (the container writes here as uid $APP_UID)"
 mkdir -p data
 sudo chown -R "$APP_UID:$APP_UID" data
 
-say "Building the EDITH image (first build downloads PyTorch, a few minutes)"
-sudo docker compose build edith
-
 # Sets KEY=value in .env. Values are single-quoted so Docker Compose leaves the
 # "$" characters in the password hash alone; EDITH strips the quotes when it reads them.
 set_env() {
@@ -88,6 +85,11 @@ if [ -z "$(get_env TUNNEL_TOKEN)" ]; then
   echo
   if [ -n "$token" ]; then set_env TUNNEL_TOKEN "$token"; fi
 fi
+
+# Builds after .env exists: compose.yaml reads .env, so building first would fail on a
+# new server. Works with or without a tunnel token.
+say "Building the EDITH image (first build downloads PyTorch, a few minutes)"
+sudo docker compose build edith
 
 say "Installing the auto-update timer (checks GitHub every 15 minutes)"
 sed -e "s#@DIR@#$DIR#g" -e "s#@USER@#$USER#g" deploy/systemd/edith-update.service | sudo tee /etc/systemd/system/edith-update.service >/dev/null
