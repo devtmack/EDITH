@@ -1,0 +1,6 @@
+# The site is a single page: app.js routes /cases/12, /profiles/... and so on on the
+# client. Cloudflare Pages only serves files that exist, so without this a refresh or a
+# pasted link on any of those paths is a 404. Rewrite every other path to index.html and
+# let the router draw it. Pages Functions (functions/api/*) still run first, so /api/* is
+# untouched; static assets match their real files before this rule applies.
+/*    /index.html   200

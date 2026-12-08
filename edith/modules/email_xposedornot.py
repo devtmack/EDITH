@@ -13,17 +13,19 @@ after the Retry-After delay.
 
 from __future__ import annotations
 
+import random
 import threading
 import time
 
 import httpx
 
-from . import Finding, Module, ModuleResult
+from . import RETRY_STATUS, Finding, Module, ModuleResult, retry_after_seconds
 from .breach_catalog import load_catalog
 from .email_hibp import breach_finding
 
 API = "https://api.xposedornot.com/v1/breach-analytics"
 MAX_AGE = 24 * 3600
+LIMIT_KEY = ":limited"  # short negative cache after a 429, so retries don't fan the fire
 _PASSWORD_RISK = {
     "plaintext": "passwords stored in plain text",
     "easytocrack": "passwords weakly hashed",
@@ -108,26 +110,18 @@ class XposedOrNotModule(Module):
 
     def run(self, query: str, settings, cache=None, client: httpx.Client | None = None) -> ModuleResult:
         key = f"xon:{query.lower()}"
+        if cache is not None:
+            limited = cache.cache_get(key + LIMIT_KEY, 3600)
+            if isinstance(limited, dict) and limited.get("until", 0) > time.time():
+                left = max(1, int(limited["until"] - time.time()) // 60)
+                raise RuntimeError(
+                    f"XposedOrNot's free limit (25 an hour, 100 a day per IP) was hit; about {left} min to wait")
         body = cache.cache_get(key, MAX_AGE) if cache is not None else None
         own = client is None
-        client = client or httpx.Client(timeout=20, proxy=settings.proxy)
+        client = client or httpx.Client(timeout=30, proxy=settings.proxy)
         try:
             if body is None:
-                for attempt in range(2):
-                    _pace()
-                    r = client.get(API, params={"email": query}, headers={"User-Agent": "EDITH-OSINT"})
-                    if r.status_code != 429 or attempt == 1:
-                        break
-                    time.sleep(min(float(r.headers.get("retry-after", "5") or 5), 10))
-                if r.status_code == 429:
-                    raise RuntimeError("XposedOrNot's free limit reached (about 100 a day); try again later")
-                if r.status_code == 404:
-                    body = {}
-                else:
-                    r.raise_for_status()
-                    body = r.json()
-                if cache is not None:
-                    cache.cache_set(key, body)
+                body = self._fetch(client, query, cache, key)
             details = parse_details(body)
             catalog = load_catalog(cache, client=client) if details else None
         finally:
@@ -136,3 +130,45 @@ class XposedOrNotModule(Module):
         if not details:
             return ModuleResult(stats={"breaches": 0}, message="Not in any known breach")
         return findings_from_details(details, catalog)
+
+    def _fetch(self, client: httpx.Client, query: str, cache, key: str) -> dict:
+        """One lookup, with retries for the failures that are worth retrying.
+        A 429 is the free-tier hourly/daily cap: waiting seconds can't clear it, so it
+        fails at once with a readable message and is remembered for the next attempt."""
+        last = "no response"
+        for attempt in range(3):
+            _pace()
+            try:
+                r = client.get(API, params={"email": query}, headers={"User-Agent": "EDITH-OSINT"})
+            except httpx.TimeoutException as e:
+                last = f"timed out ({type(e).__name__})"
+                if attempt < 2:
+                    time.sleep(1.5 * (attempt + 1) + random.uniform(0, 1))
+                    continue
+                break
+            if r.status_code == 429:
+                wait = retry_after_seconds(r.headers, 180)
+                if cache is not None:
+                    cache.cache_set(key + LIMIT_KEY, {"until": time.time() + wait})
+                raise RuntimeError(
+                    "XposedOrNot's free limit reached (25 an hour, 100 a day per IP). "
+                    f"Lookups resume by themselves in about {max(1, int(wait) // 60)} min.")
+            if r.status_code in RETRY_STATUS and attempt < 2:
+                time.sleep(1.5 * (attempt + 1) + random.uniform(0, 1))
+                continue
+            if r.status_code == 404:
+                body: dict = {}
+            else:
+                if r.status_code >= 400:
+                    raise RuntimeError(
+                        f"XposedOrNot answered HTTP {r.status_code}: {(r.text or '')[:160].strip()}")
+                try:
+                    body = r.json()
+                except ValueError:
+                    raise RuntimeError(
+                        "XposedOrNot returned something that isn't JSON "
+                        f"(HTTP {r.status_code}): {(r.text or '')[:160].strip()}") from None
+            if cache is not None:
+                cache.cache_set(key, body)
+            return body
+        raise RuntimeError(f"XposedOrNot unreachable after 3 tries: {last}")

@@ -78,7 +78,7 @@ async function route() {
     if (path === "/login") return state.user ? go("/", true) : showLogin();
     if (!state.user) return go("/login", true);
     const m = path.match(/^\/cases\/(\d+)\/?$/);
-    if (m) return await showCase(Number(m[1]));
+    if (m) return await showCase(Number(m[1]), { pane: location.hash.slice(1) });
     if (path !== "/") return go("/", true);
     return await showHome();
   } catch (e) {
@@ -391,17 +391,38 @@ function inspector(data, kinds, textKinds) {
   </div>`);
 }
 
-async function showCase(caseId, { keepSelection = false } = {}) {
+const PANE_ICON = { graph: "graph", findings: "th", timeline: "time", notes: "edit" };
+const PANE_LABEL = { graph: "Graph", findings: "Findings", timeline: "Timeline", notes: "Notes" };
+
+function paneBody(name, active, inner, cls = "", id = "") {
+  return h`<div class="${cls}"${id ? h` id="${id}"` : ""} data-pane-body="${name}"${active === name ? "" : raw(" hidden")}>${inner}</div>`;
+}
+
+function caseTabs(pane, names) {
+  return h`${names.map((n) => h`<a class="tab${pane === n ? " sel" : ""}" href="#${n}" data-pane="${n}">${icon(PANE_ICON[n])}${PANE_LABEL[n]}</a>`)}`;
+}
+
+// Switch the center pane without re-rendering: tabs are views, not scroll anchors.
+function showPane(name) {
+  state.pane = name;
+  document.querySelectorAll("[data-pane-body]").forEach((el) => { el.hidden = el.dataset.paneBody !== name; });
+  document.querySelectorAll("a[data-pane]").forEach((a) => a.classList.toggle("sel", a.dataset.pane === name));
+}
+
+async function showCase(caseId, { keepSelection = false, pane: wanted = "" } = {}) {
   const [meta, data] = await Promise.all([loadMeta(), api(`/cases/${caseId}`)]);
   if (!keepSelection) state.selected = "n0";
   const { kinds, text_kinds: textKinds } = meta;
   const { case: c, jobs, groups, profile, active, graph, years, photo } = data;
   const title = c.title;
+  const names = [...(graph.nodes.length ? ["graph"] : []), "findings", ...(years.length ? ["timeline"] : []), "notes"];
+  const pane = names.includes(wanted) ? wanted : names[0];
+  state.pane = pane;
   const injection = groups.flatMap((g) => g.items).map((f) => f.data && f.data.agent && f.data.agent.injection_warning).filter(Boolean);
 
   paint(`${title} · EDITH`, h`${nav({
     crumbs: h`<span class="div crumb"></span><a class="muted crumb" href="/">Investigations</a>${icon("chevron-right", "crumb muted")}<span class="crumb crumb-q">${kinds[c.kind] || c.kind}: ${title}</span>`,
-    tabs: h`${graph.nodes.length ? h`<a class="tab sel" href="#graph">${icon("graph")}Graph</a>` : ""}<a class="tab${graph.nodes.length ? "" : " sel"}" href="#findings">${icon("th")}Findings</a>${years.length ? h`<a class="tab" href="#timeline">${icon("time")}Timeline</a>` : ""}<a class="tab" href="#notes">${icon("edit")}Notes</a>`,
+    tabs: caseTabs(pane, names),
   })}
 <main class="ws">
   <aside class="panel left">
@@ -430,30 +451,27 @@ async function showCase(caseId, { keepSelection = false } = {}) {
   </aside>
 
   <section class="center">
-    ${graph.nodes.length ? graphView(graph) : ""}
-    ${years.length ? timeline(years, graph.breaches) : ""}
-    <div class="scroll pad" id="findings">
-    ${c.kind === "image" ? h`<section class="card photo">
+    ${graph.nodes.length ? paneBody("graph", pane, graphView(graph)) : ""}
+    ${paneBody("findings", pane, h`${c.kind === "image" ? h`<section class="card photo">
       <div class="ph"><h2>${icon("media")}Photo</h2></div>
       <img src="/api/images/${c.query}.jpg" alt="Uploaded photo">
       <p class="note mono">SHA-256 ${c.query}${photo && photo.uploaded ? ` · uploaded ${photo.uploaded} UTC` : ""}</p>
       ${injection.map((w) => h`<p class="callout warn">${icon("warning-sign")}<span><strong>Possible prompt injection in the photo:</strong> ${w}. The agent was told to ignore it; check the result with extra care.</span></p>`)}
     </section>` : ""}
     ${!groups.length ? h`<div class="empty">${icon(active ? "time" : "search")}<h3>${active ? "Waiting for results" : "Nothing found"}</h3><p class="muted">${active ? "Modules are still running." : "No module found anything for this search."}</p></div>` : ""}
-    ${groups.map((g) => groupCard(c.id, g))}
-    </div>
+    ${groups.map((g) => groupCard(c.id, g))}`, "scroll pad", "findings")}
+    ${years.length ? paneBody("timeline", pane, timeline(years, graph.breaches)) : ""}
+    ${paneBody("notes", pane, h`<div class="ph"><h2>${icon("edit")}Notes</h2></div>
+      <form data-action="note" data-case="${c.id}" class="stack sec">
+        <textarea class="input" name="note" rows="8" aria-label="Case notes">${c.note}</textarea>
+        <button class="btn">${icon("document")}Save note</button>
+      </form>
+      <p class="note">Notes stay on this case. They are not evidence and don't change confidence.</p>`, "scroll pad", "notes")}
   </section>
 
   <aside class="panel right">
     <div class="ph"><h2>Object</h2></div>
     <div class="scroll">${inspector(data, kinds, textKinds)}</div>
-    <div class="notes" id="notes">
-      <div class="ph"><h2>Notes</h2></div>
-      <form data-action="note" data-case="${c.id}" class="stack sec">
-        <textarea class="input" name="note" rows="4" aria-label="Case notes">${c.note}</textarea>
-        <button class="btn">${icon("document")}Save note</button>
-      </form>
-    </div>
   </aside>
 </main>`);
   if (graph.nodes.length) pick(state.selected);
@@ -468,8 +486,14 @@ function refreshIfIdle() {
     return;
   }
   const m = location.pathname.match(/^\/cases\/(\d+)\/?$/);
-  const p = m ? showCase(Number(m[1]), { keepSelection: true }) : showHome();
-  p.catch((e) => { if (!(e instanceof Redirected)) state.timer = setTimeout(refreshIfIdle, 5000); });
+  const pane = state.pane;
+  const center = document.querySelector(".center");
+  const top = center ? center.scrollTop : 0;
+  const p = m ? showCase(Number(m[1]), { keepSelection: true, pane }) : showHome();
+  p.then(() => {
+    const el = document.querySelector(".center");  // re-render resets scroll; put it back
+    if (el) el.scrollTop = top;
+  }).catch((e) => { if (!(e instanceof Redirected)) state.timer = setTimeout(refreshIfIdle, 5000); });
 }
 
 // Click or press Enter on a graph node to show it in the inspector.
@@ -533,7 +557,7 @@ document.addEventListener("submit", (ev) => {
       }
     } else if (action === "note") {
       await api(`/cases/${form.dataset.case}/note`, { method: "POST", json: { note: fd.get("note") || "" } });
-      await showCase(Number(form.dataset.case), { keepSelection: true });
+      await showCase(Number(form.dataset.case), { keepSelection: true, pane: state.pane });
     }
   }).catch(showError);
 });
@@ -564,6 +588,13 @@ document.addEventListener("click", (ev) => {
       const o = document.getElementById("obj-" + node.dataset.obj);
       if (o) o.scrollIntoView({ behavior: "smooth", block: "start" });
     }
+    return;
+  }
+  const paneLink = ev.target.closest("a[data-pane]");
+  if (paneLink) {
+    ev.preventDefault();
+    showPane(paneLink.dataset.pane);
+    history.replaceState(null, "", "#" + paneLink.dataset.pane);
     return;
   }
   const a = ev.target.closest("a[href]");

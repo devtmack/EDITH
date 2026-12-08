@@ -15,9 +15,10 @@ from urllib.parse import quote
 
 import httpx
 
-from . import Finding, Module, ModuleResult
+from . import Finding, Module, ModuleResult, retry_after_seconds
 
 API = "https://haveibeenpwned.com/api/v3/breachedaccount/{}"
+MAX_AGE = 24 * 3600
 _TAG_RE = re.compile(r"<[^>]+>")
 
 
@@ -75,13 +76,21 @@ class HibpModule(Module):
     label = "Breach names (Have I Been Pwned, paid)"
     kinds = ("email",)
     description = "Which known data breaches this email appears in. Names and dates only."
+    wants_cache = True  # paid per request: cache the answer like XposedOrNot does
 
     def enabled(self, settings) -> tuple[bool, str]:
         if not settings.hibp_api_key:
             return False, "Off: no HIBP_API_KEY set"
         return True, ""
 
-    def run(self, query: str, settings, client: httpx.Client | None = None) -> ModuleResult:
+    def run(self, query: str, settings, cache=None, client: httpx.Client | None = None) -> ModuleResult:
+        key = f"hibp:{query.lower()}"
+        if cache is not None:
+            cached = cache.cache_get(key, MAX_AGE)
+            if cached is not None:
+                if not cached:
+                    return ModuleResult(stats={"breaches": 0}, message="Not in any known breach")
+                return findings_from_breaches(cached)
         own = client is None
         client = client or httpx.Client(timeout=20, proxy=settings.proxy)
         headers = {"hibp-api-key": settings.hibp_api_key or "", "User-Agent": "EDITH-OSINT"}
@@ -91,13 +100,21 @@ class HibpModule(Module):
                 r = client.get(url, params={"truncateResponse": "false"}, headers=headers)
                 if r.status_code != 429 or attempt == 2:
                     break
-                time.sleep(min(float(r.headers.get("retry-after", "2") or 2), 10))
+                # HIBP's Core 1 plan allows 10 requests a minute; honour Retry-After.
+                time.sleep(min(retry_after_seconds(r.headers, 6), 30))
         finally:
             if own:
                 client.close()
         if r.status_code == 404:
+            if cache is not None:
+                cache.cache_set(key, [])
             return ModuleResult(stats={"breaches": 0}, message="Not in any known breach")
         if r.status_code == 401:
             raise RuntimeError("HIBP rejected the API key (401)")
+        if r.status_code == 429:
+            raise RuntimeError("HIBP rate limit reached (10 a minute on Core 1); try again shortly")
         r.raise_for_status()
-        return findings_from_breaches(r.json())
+        data = r.json()
+        if cache is not None:
+            cache.cache_set(key, data)
+        return findings_from_breaches(data)

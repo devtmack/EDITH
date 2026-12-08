@@ -106,7 +106,45 @@ def test_xposedornot_not_found_and_rate_limit():
 
     with pytest.raises(RuntimeError, match="free limit"):
         mod.run("x@y.com", _settings(), client=_client(limited))
-    assert len(hits) == 2  # retried once
+    assert len(hits) == 1  # a 429 is the 25/hour cap: waiting seconds can't clear it
+
+
+def test_xposedornot_retries_a_server_error_and_handles_a_date_retry_after():
+    mod = XposedOrNotModule()
+    calls = []
+
+    def flaky(req):
+        calls.append(1)
+        if len(calls) < 3:
+            return httpx.Response(503)
+        return httpx.Response(200, json={"ExposedBreaches": None})
+
+    assert mod.run("x@y.com", _settings(), client=_client(flaky)).findings == []
+    assert len(calls) == 3  # two 503s, then the answer
+
+    calls.clear()
+
+    def capped(req):
+        calls.append(1)
+        return httpx.Response(429, headers={"Retry-After": "Wed, 09 Dec 2026 00:00:00 GMT"})
+
+    with pytest.raises(RuntimeError, match="free limit"):
+        mod.run("x@y.com", _settings(), client=_client(capped))  # an HTTP-date must not crash
+    assert len(calls) == 1
+
+
+def test_xposedornot_limit_is_remembered_between_lookups():
+    db = Database(":memory:")
+    mod = XposedOrNotModule()
+    with pytest.raises(RuntimeError, match="free limit"):
+        mod.run("x@y.com", _settings(), cache=db, client=_client(lambda r: httpx.Response(429)))
+    assert db.cache_get("xon:x@y.com:limited", 3600) is not None  # remembered, so the next try fails fast
+
+    def never(req):  # a second lookup must not reach the API
+        raise AssertionError("called the API while the limit was known")
+
+    with pytest.raises(RuntimeError, match="free limit"):
+        mod.run("x@y.com", _settings(), cache=db, client=_client(never))
 
 
 def test_xposedornot_can_be_turned_off():
