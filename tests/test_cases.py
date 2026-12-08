@@ -9,25 +9,32 @@ from edith.jobs import JobRunner
 from edith.modules import Finding, Module, ModuleResult
 from edith.web import create_app
 
-from .conftest import PASSWORD, csrf_from
+from .conftest import login
 
 
 def search(c, query, kind="auto", parent_id=None):
-    tok = csrf_from(c.get("/").text)
-    data = {"query": query, "kind": kind, "csrf": tok}
-    if parent_id:
-        data["parent_id"] = parent_id
-    return c.post("/search", data=data)
+    return c.post("/api/search", json={"query": query, "kind": kind, "parent_id": parent_id})
+
+
+def view(c, case_id):
+    return c.get(f"/api/cases/{case_id}").json()
+
+
+def findings(page):
+    return [f for g in page["groups"] for f in g["items"]]
 
 
 def test_username_case_runs_modules(authed):
     r = search(authed, "@octo")
-    assert r.status_code == 200 and r.url.path == "/cases/1"
-    page = r.text
-    assert "octo" in page and "GitHub" in page
-    assert "Found on 2 of 2 sites" in page
-    assert "RuntimeError: site down" in page  # a failing module doesn't break the case
-    data = authed.get("/cases/1/export.json").json()
+    assert r.status_code == 200 and r.json() == {"case_id": 1}
+    page = view(authed, 1)
+    assert page["case"]["title"] == "octo" and not page["active"]
+    assert {f["site"] for f in findings(page)} == {"GitHub", "Weak"}
+    messages = {j["module"]: j["message"] for j in page["jobs"]}
+    assert messages["fake_user"] == "Found on 2 of 2 sites"
+    assert messages["broken"] == "RuntimeError: site down"  # a failing module doesn't break the case
+    assert page["groups"][0]["label"] == "Fake username"
+    data = authed.get("/api/cases/1/export.json").json()
     assert data["case"]["query"] == "octo"
     statuses = {j["module"]: j["status"] for j in data["jobs"]}
     assert statuses == {"fake_user": "done", "broken": "failed"}
@@ -37,7 +44,7 @@ def test_username_case_runs_modules(authed):
 
 def test_email_case_and_skipped_module(authed):
     r = search(authed, "Person@Example.com")
-    data = authed.get(r.url.path + "/export.json").json()
+    data = authed.get(f"/api/cases/{r.json()['case_id']}/export.json").json()
     assert data["case"]["kind"] == "email" and data["case"]["query"] == "person@example.com"
     statuses = {j["module"]: (j["status"], j["message"]) for j in data["jobs"]}
     assert statuses["disabled"] == ("skipped", "Off: no key")
@@ -46,15 +53,16 @@ def test_email_case_and_skipped_module(authed):
 
 def test_bad_input_rejected(authed):
     r = search(authed, "has space", kind="username")
-    assert r.status_code == 400
+    assert r.status_code == 400 and "Usernames" in r.json()["error"]
     r = search(authed, "not-an-email", kind="email")
     assert r.status_code == 400
+    assert authed.get("/api/cases").json()["cases"] == []
 
 
 def test_pivot_links_cases_and_corroborates(authed):
     search(authed, "person@example.com")              # case 1: email, github.com high
     search(authed, "person", kind="username", parent_id=1)  # case 2: username, github.com medium
-    data = authed.get("/cases/2/export.json").json()
+    data = authed.get("/api/cases/2/export.json").json()
     assert {c["id"] for c in data["linked_cases"]} == {1, 2}
     assert "github.com" in data["corroborated_sites"]
     gh = next(f for f in data["findings"] if f["site"] == "GitHub")
@@ -65,19 +73,19 @@ def test_pivot_links_cases_and_corroborates(authed):
 
 def test_note_rerun_delete(authed):
     search(authed, "octo")
-    tok = csrf_from(authed.get("/cases/1").text)
-    authed.post("/cases/1/note", data={"note": "same avatar as case 4", "csrf": tok})
-    assert "same avatar as case 4" in authed.get("/cases/1").text
-    r = authed.post("/cases/1/rerun", data={"csrf": tok})
-    assert r.url.path == "/cases/2"
-    authed.post("/cases/1/delete", data={"csrf": tok})
-    assert authed.get("/cases/1").status_code == 404
+    authed.post("/api/cases/1/note", json={"note": "same avatar as case 4"})
+    assert view(authed, 1)["case"]["note"] == "same avatar as case 4"
+    r = authed.post("/api/cases/1/rerun")
+    assert r.json() == {"case_id": 2}
+    authed.post("/api/cases/1/delete")
+    r = authed.get("/api/cases/1")
+    assert r.status_code == 404 and r.json() == {"error": "No such case"}
 
 
-def test_html_is_escaped(authed):
+def test_bad_query_is_not_echoed(authed):
     r = search(authed, "<b>x</b>", kind="username")
-    assert r.status_code == 400  # rejected by validation, and never echoed raw
-    assert "<b>x</b>" not in r.text
+    assert r.status_code == 400  # rejected by validation, and never echoed back
+    assert "<b>x</b>" not in r.text and r.headers["content-type"] == "application/json"
 
 
 def test_name_case_offers_username_pivots_from_leads(settings):
@@ -87,39 +95,15 @@ def test_name_case_offers_username_pivots_from_leads(settings):
     from edith.modules.leads import LeadsModule
     from edith.web import create_app
 
-    from .conftest import PASSWORD
-
     app = create_app(settings, db=Database(":memory:"), modules=[LeadsModule()], inline_jobs=True)
     with TestClient(app, base_url="https://testserver") as c:
-        tok = csrf_from(c.get("/login").text)
-        c.post("/login", data={"username": settings.username, "password": PASSWORD, "csrf": tok})
-        r = search(c, "John Smith")
-        assert "Search leads" in r.text
-        data = c.get("/cases/1/export.json").json()
+        login(c, settings.username)
+        search(c, "John Smith")
+        assert view(c, 1)["groups"][0]["label"] == "Search leads"
+        data = c.get("/api/cases/1/export.json").json()
         assert data["case"]["kind"] == "name"
         assert ["username", "jsmith"] in data["pivots"]
         assert data["corroborated_sites"] == {} and data["identifiers"] == {}
-
-
-def test_only_web_links_are_clickable(settings):
-    class Sneaky(Module):
-        name, label, kinds = "sneaky", "Sneaky", ("username",)
-
-        def run(self, query, settings):
-            return ModuleResult(findings=[
-                Finding(site="Bad", url="javascript:alert(1)", confidence="low",
-                        data={"domain": "bad.example", "links": ["javascript:alert(2)"]}),
-                Finding(site="Good", url="https://good.example/u", confidence="low", data={"domain": "good.example"}),
-            ])
-
-    app = create_app(settings, db=Database(":memory:"), modules=[Sneaky()], inline_jobs=True)
-    with TestClient(app, base_url="https://testserver") as c:
-        tok = csrf_from(c.get("/login").text)
-        c.post("/login", data={"username": settings.username, "password": PASSWORD, "csrf": tok})
-        tok = csrf_from(c.get("/").text)
-        html = c.post("/search", data={"query": "someone", "kind": "username", "csrf": tok}).text
-    assert 'href="https://good.example/u"' in html
-    assert 'href="javascript' not in html
 
 
 def test_worker_survives_deleted_case(settings):
@@ -175,9 +159,16 @@ def test_case_page_draws_link_graph(settings):
 
     app = create_app(settings, db=Database(":memory:"), modules=[Accounts(), Breaches()], inline_jobs=True)
     with TestClient(app, base_url="https://testserver") as c:
-        tok = csrf_from(c.get("/login").text)
-        c.post("/login", data={"username": settings.username, "password": PASSWORD, "csrf": tok})
-        html = search(c, "pat@example.com").text
-    assert 'data-obj="n0"' in html and "/static/edith.js" in html
-    assert "pat99" in html and "Canva" in html and "Breaches by year" in html
-    assert "Trace this username" in html
+        login(c, settings.username)
+        search(c, "pat@example.com")
+        page = view(c, 1)
+    g = page["graph"]
+    names = {n["name"] for n in g["nodes"]}
+    assert g["nodes"][0]["id"] == "n0" and g["nodes"][0]["root"]
+    assert {"pat@example.com", "GitHub", "pat99", "Canva"} <= names
+    ids = {n["id"] for n in g["nodes"]}
+    assert g["edges"] and all(e["a"] in ids and e["b"] in ids and "x1" in e for e in g["edges"])
+    assert g["breaches"] == 1 and g["accounts"] == 1
+    assert [y for y, n, _ in page["years"] if n] == [2019]
+    pat99 = next(n for n in g["nodes"] if n["name"] == "pat99")
+    assert pat99["pivot"] == ["username", "pat99"]

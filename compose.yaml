@@ -1,4 +1,6 @@
-# EDITH on one server: the app plus a Cloudflare Tunnel connector.
+# EDITH's engine on one server: the JSON API plus a Cloudflare Tunnel connector.
+# The website itself is on Cloudflare Pages (web/), not here. It reaches this engine at
+# edith-api.mackdesk.com through the tunnel, behind Cloudflare Access.
 # Both use host networking so EDITH can stay bound to 127.0.0.1 (nothing listens on a
 # public port) and still trust the X-Forwarded-* headers cloudflared adds.
 # Secrets live in .env next to this file (never committed). See docs/DEPLOY.md.

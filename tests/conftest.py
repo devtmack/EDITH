@@ -1,5 +1,3 @@
-import re
-
 import pytest
 from fastapi.testclient import TestClient
 
@@ -59,8 +57,19 @@ def app(settings):
                       modules=[FakeUsername(), FakeEmail(), Broken(), Disabled()], inline_jobs=True)
 
 
-def csrf_from(html: str) -> str:
-    return re.search(r'name="csrf" value="([^"]+)"', html).group(1)
+def csrf(c) -> str:
+    """The CSRF token for this client's session; also set as a default header."""
+    tok = c.get("/api/session").json()["csrf"]
+    c.headers["x-csrf-token"] = tok
+    return tok
+
+
+def login(c, username: str, password: str = PASSWORD):
+    csrf(c)
+    r = c.post("/api/login", json={"username": username, "password": password})
+    if r.status_code == 200:
+        c.headers["x-csrf-token"] = r.json()["csrf"]
+    return r
 
 
 @pytest.fixture
@@ -71,7 +80,5 @@ def client(app):
 
 @pytest.fixture
 def authed(client, settings):
-    tok = csrf_from(client.get("/login").text)
-    r = client.post("/login", data={"username": settings.username, "password": PASSWORD, "csrf": tok})
-    assert r.status_code == 200
+    assert login(client, settings.username).status_code == 200
     return client

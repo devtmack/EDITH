@@ -1,8 +1,9 @@
 # Deploying EDITH on Oracle Always Free
 
-This puts EDITH on a free Oracle Cloud ARM server, reachable only at
-https://osint.mackdesk.com through a Cloudflare Tunnel, with Cloudflare Access as a
-second login in front of EDITH's own. The server has no open web ports: cloudflared
+This puts EDITH's engine on a server (the steps below use a free Oracle Cloud ARM
+server; any Linux box with Docker works), reachable only through a Cloudflare Tunnel
+with Cloudflare Access in front, and its website on Cloudflare Pages at
+https://osint.mackdesk.com. The server has no open web ports: cloudflared
 dials out to Cloudflare, and visitors come back in through that connection.
 
 Cost: $0 if everything stays inside Oracle's Always Free limits and Cloudflare's free
@@ -16,6 +17,79 @@ Dec 4, 2026); Cloudflare facts from Cloudflare's Tunnel docs (same day).
 - Every 15 minutes the server checks GitHub. When `main` has new commits, it pulls them
   and rebuilds EDITH. Merging a PR is how you deploy.
 - Your settings and secrets live only in `/opt/edith/.env` on the server.
+
+## How the pieces fit (website on Cloudflare Pages, engine on the server)
+
+EDITH is two halves:
+
+- **The website** (`web/`): static pages plus one Pages Function, served by
+  Cloudflare Pages at https://osint.mackdesk.com, like any other Pages site.
+- **The engine** (`edith/`): the JSON API that runs the lookups, GeoCLIP and the case
+  database. It runs on the server in Docker and serves no pages at all.
+
+The browser only ever talks to osint.mackdesk.com. Calls to `/api/...` go to the Pages
+Function (`web/functions/api/[[path]].js`), which checks your Cloudflare Access login,
+then passes the call to the engine at https://edith-api.mackdesk.com through the tunnel,
+adding an Access service token. So there are three locks in front of the engine:
+
+1. Cloudflare Access on osint.mackdesk.com (only your email). The Function also checks
+   this token itself, so the project's `*.pages.dev` address can't get around it.
+2. Cloudflare Access on edith-api.mackdesk.com (only the service token). The engine
+   checks that token itself too (`EDITH_ACCESS_TEAM_DOMAIN`, `EDITH_ACCESS_AUD`).
+3. EDITH's own login, with a CSRF token on every change.
+
+Nothing on the server listens on a public port; cloudflared still dials out.
+
+### Switching over from the single-server setup
+
+Do these in one sitting: once the server runs the new engine, the old tunnel route on
+osint.mackdesk.com shows no website any more. `<team>` below is your Zero Trust team
+name (Zero Trust, Settings, Custom Pages shows `<team>.cloudflareaccess.com`).
+
+1. **Service token.** Zero Trust, Access, Service Auth, Create service token, name
+   `edith-pages`, duration Non-expiring (or a year, with a reminder). Copy the Client ID
+   and Client Secret now; the secret is shown once. Treat both like passwords.
+2. **Engine hostname.** Zero Trust, Networks, Tunnels, `edith`, Public hostnames, Add:
+   subdomain `edith-api`, domain `mackdesk.com`, service `HTTP`, URL `127.0.0.1:8000`.
+3. **Access app for the engine** (before step 2 goes live if you can): Access,
+   Applications, Add, Self-hosted, domain `edith-api.mackdesk.com`. One policy: action
+   **Service Auth**, include "Service Token" `edith-pages`. No other policy. Copy the
+   app's **Application Audience (AUD) Tag**.
+4. **Engine settings.** On the server, add to `/opt/edith/.env`:
+   ```
+   EDITH_ACCESS_TEAM_DOMAIN='<team>.cloudflareaccess.com'
+   EDITH_ACCESS_AUD='<AUD tag from step 3>'
+   ```
+   then `cd /opt/edith && git pull && docker compose up -d --build`.
+   Check: `curl -s https://edith-api.mackdesk.com/api/session` from your computer should
+   be stopped by Access, not answered by EDITH.
+5. **Pages project.** Workers & Pages, Create, Pages, Connect to Git, `devtmack/EDITH`,
+   production branch `main`. Build settings: framework None, build command empty,
+   build output directory `public`, root directory `web`. Under Settings, Variables and
+   Secrets (Production):
+   - `EDITH_API_ORIGIN` = `https://edith-api.mackdesk.com`
+   - `ACCESS_TEAM_DOMAIN` = `<team>.cloudflareaccess.com`
+   - `ACCESS_AUD` = the AUD tag of the existing **osint.mackdesk.com** Access app
+   - `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET` from step 1, as **Secret** type
+   Redeploy after setting them.
+6. **Move the domain.** In the tunnel, delete the `osint.mackdesk.com` public hostname
+   (this removes its DNS record). In the Pages project, Custom domains, add
+   `osint.mackdesk.com`. Keep the existing Access app on osint.mackdesk.com as it is.
+7. **Optional:** in the Pages project, Settings, General, turn on Access for preview
+   deployments, so preview builds also need your login.
+
+Open https://osint.mackdesk.com: Cloudflare's login, then EDITH's. If the page loads
+but searches fail, the Function's error message says which setting is missing.
+
+To undo: re-add the osint.mackdesk.com public hostname on the tunnel (pointing at
+`127.0.0.1:8000`) after removing the Pages custom domain, and check out the previous
+engine version on the server.
+
+## Running the site locally
+
+`python -m edith serve` starts the engine on 127.0.0.1:8000. In another terminal,
+`node web/dev.mjs` serves the site at http://127.0.0.1:8787 and passes `/api/...` to the
+engine (Node 20 or newer, no packages). `cd web && npm test` runs the site's tests.
 
 ## 1. Oracle account (yours to do)
 

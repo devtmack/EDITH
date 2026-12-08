@@ -10,7 +10,7 @@ import sys
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="edith", description="EDITH: Every Digital Identity, Traced Here")
     sub = p.add_subparsers(dest="cmd", required=True)
-    s = sub.add_parser("serve", help="run the web app")
+    s = sub.add_parser("serve", help="run the engine (the JSON API the website calls)")
     s.add_argument("--host", default="127.0.0.1")
     s.add_argument("--port", type=int, default=8000)
     sub.add_parser("hash-password", help="make a value for EDITH_PASSWORD_HASH")
