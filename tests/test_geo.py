@@ -25,7 +25,7 @@ from edith.modules.image_geolocate import ImageGeolocateModule
 from edith.modules.image_metadata import ImageMetadataModule
 from edith.web import create_app
 
-from .conftest import PASSWORD, csrf_from
+from .conftest import login
 
 
 def jpeg(exif=None, size=(64, 48), color="blue", xmp: bytes = b"") -> bytes:
@@ -344,50 +344,52 @@ def geo_app(settings):
     mods = [ImageMetadataModule(), ImageGeolocateModule(geo=agent_geo(), client=fake, od=FakeOD())]
     app = create_app(settings, db=Database(":memory:"), modules=mods, inline_jobs=True)
     with TestClient(app, base_url="https://testserver") as c:
-        tok = csrf_from(c.get("/login").text)
-        c.post("/login", data={"username": settings.username, "password": PASSWORD, "csrf": tok})
+        login(c, settings.username)
         yield c
 
 
 def upload(c, data, name="holiday.jpg", note=""):
-    tok = csrf_from(c.get("/").text)
-    return c.post("/locate", data={"csrf": tok, "note": note}, files={"file": (name, data, "image/jpeg")})
+    return c.post("/api/locate", data={"note": note}, files={"file": (name, data, "image/jpeg")})
 
 
 def test_upload_runs_both_modules(geo_app, settings):
     r = upload(geo_app, jpeg(size=(300, 200)), note="seen on a forum")
-    assert r.status_code == 200 and "/cases/" in str(r.url)
-    html = r.text
-    assert "holiday.jpg" in html and "Alt Hammoor, Hamburg" in html
-    assert "openstreetmap.org" in html and "Checked against" in html
-    assert "capped to 0.80" in html and "seen on a forum" in html
-    case_id = int(str(r.url).rsplit("/", 1)[-1])
-    img_src = [ln for ln in html.splitlines() if "/images/" in ln][0]
-    path = img_src.split('src="')[1].split('"')[0]
-    p = geo_app.get(path)
+    assert r.status_code == 200
+    case_id = r.json()["case_id"]
+    page = geo_app.get(f"/api/cases/{case_id}").json()
+    assert page["case"]["title"] == "holiday.jpg" and page["case"]["note"] == "seen on a forum"
+    assert page["photo"]["filename"] == "holiday.jpg"
+    assert page["graph"]["nodes"] == []
+    cands = [f for g in page["groups"] for f in g["items"] if f["data"].get("kind") == "geo_candidate"]
+    top = next(f for f in cands if "Alt Hammoor, Hamburg" in f["site"])
+    assert "openstreetmap.org" in top["url"] and top["data"]["verified_by"]
+    assert abs(top["data"]["confidence"] - 0.80) < 1e-6 and top["data"]["stated_confidence"] > 0.9
+    p = geo_app.get(f"/api/images/{page['case']['query']}.jpg")
     assert p.status_code == 200 and p.headers["content-type"] == "image/jpeg"
     assert len(list(storage.upload_dir(settings.db_path).glob("*.jpg"))) == 1
-    tok = csrf_from(html)
-    geo_app.post(f"/cases/{case_id}/delete", data={"csrf": tok})
+    geo_app.post(f"/api/cases/{case_id}/delete")
     assert not list(storage.upload_dir(settings.db_path).glob("*"))
 
 
 def test_upload_rejects_non_image(geo_app):
     r = upload(geo_app, b"not an image", name="x.jpg")
-    assert r.status_code == 400 and "image EDITH can read" in r.text
+    assert r.status_code == 400 and "image EDITH can read" in r.json()["error"]
+
+
+def test_upload_needs_csrf(geo_app):
+    del geo_app.headers["x-csrf-token"]
+    assert upload(geo_app, jpeg()).status_code == 403
 
 
 def test_image_kind_not_searchable_as_text(geo_app):
-    tok = csrf_from(geo_app.get("/").text)
-    r = geo_app.post("/search", data={"csrf": tok, "kind": "image", "query": "a" * 64})
+    r = geo_app.post("/api/search", json={"kind": "image", "query": "a" * 64})
     assert r.status_code == 400
 
 
 def test_image_route_needs_login(client):
-    r = client.get("/images/" + "a" * 64 + ".jpg", follow_redirects=False)
-    assert r.status_code in (303, 401)
+    assert client.get("/api/images/" + "a" * 64 + ".jpg").status_code == 401
 
 
 def test_bad_sha_is_404(geo_app):
-    assert geo_app.get("/images/../../etc.jpg").status_code == 404
-    assert geo_app.get("/images/" + "b" * 64 + ".jpg").status_code == 404
+    assert geo_app.get("/api/images/../../etc.jpg").status_code == 404
+    assert geo_app.get("/api/images/" + "b" * 64 + ".jpg").status_code == 404

@@ -143,10 +143,11 @@ pip install -e ".[dev]"
 cp .env.example .env
 python -m edith hash-password          # paste the output into EDITH_PASSWORD_HASH
 python -c "import secrets; print(secrets.token_urlsafe(48))"   # paste into EDITH_SECRET_KEY
-python -m edith serve                  # http://127.0.0.1:8000
+python -m edith serve                  # the engine, on 127.0.0.1:8000
+node web/dev.mjs                       # the site, on http://127.0.0.1:8787 (Node 20+)
 ```
 
-Run the tests with `pytest`.
+Run the tests with `pytest`, and the site's with `cd web && npm test`.
 
 All settings are in `.env.example`. The app refuses to start without a password hash
 and a secret key.
@@ -173,9 +174,11 @@ as of Dec 4, 2026. Set `TWILIO_ACCOUNT_SID` and `TWILIO_AUTH_TOKEN`, and
 
 ## Deploying
 
-EDITH runs on a free Oracle Cloud ARM server at osint.mackdesk.com, behind a
-Cloudflare Tunnel (no open ports) and Cloudflare Access (a second login). The server
-pulls `main` from GitHub every 15 minutes and rebuilds, so merging a PR deploys it.
+EDITH is split in two. The website (`web/`) is a Cloudflare Pages site at
+osint.mackdesk.com. The engine (`edith/`), a JSON API that runs the lookups and keeps the
+cases, runs in Docker on a server behind a Cloudflare Tunnel (no open ports). Cloudflare
+Access guards both, and EDITH's own login sits behind that. The server can pull `main`
+from GitHub every 15 minutes and rebuild, so merging a PR deploys it.
 Step by step, including Oracle's signup choices and its idle-server rule:
 [docs/DEPLOY.md](docs/DEPLOY.md).
 
@@ -196,13 +199,17 @@ Put names, usernames, emails, links and locations in a finding's
 
 ```
 edith/
-  web.py         FastAPI app: login, search, cases
+  web.py         engine JSON API: login, search, cases
+  access.py      checks the Cloudflare Access token on every engine request
   jobs.py        background worker threads
   db.py          SQLite: cases, jobs, findings
   correlate.py   cross-checking, identity picture, pivots
   modules/       one file per lookup
   geo/           photo metadata, geolocation agent, OSM and Google clients, scoring
-  templates/     pages
+web/
+  public/        the website (Cloudflare Pages): app.js, icons.js, style.css, _headers
+  functions/     Pages Function that checks Access and passes /api/* to the engine
+  dev.mjs        local site server for development
 deploy/          server setup, auto-update, CI checks
 docs/DEPLOY.md   how to put it on a server
 tests/

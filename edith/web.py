@@ -1,22 +1,34 @@
-"""FastAPI app: login, search form, saved cases."""
+"""The engine: a JSON API that runs searches and keeps cases.
+
+It serves no pages. The website lives on Cloudflare Pages (web/ in this repo) and
+reaches this API through a Pages Function at /api/*, which adds a Cloudflare
+Access service token. Three locks sit in front of every route but /healthz:
+
+1. Cloudflare Access at the engine's hostname (service token only).
+2. The Access JWT, checked again here when EDITH_ACCESS_* is set.
+3. EDITH's own login: a session cookie, plus an X-CSRF-Token header on every
+   request that changes something.
+"""
 
 from __future__ import annotations
 
+import dataclasses
 import io
 import json
+import logging
 import secrets
 import threading
 from contextlib import asynccontextmanager
-from pathlib import Path
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
-from fastapi.staticfiles import StaticFiles
-from fastapi.templating import Jinja2Templates
+from fastapi.responses import JSONResponse, Response
 from PIL import Image
+from pydantic import BaseModel
 from starlette.middleware.sessions import SessionMiddleware
 
 from . import __version__
+from .access import HEADER as ACCESS_HEADER
+from .access import AccessDenied, AccessVerifier
 from .auth import LoginThrottle, verify_password
 from .config import Settings
 from .correlate import build_profile, effective_confidence
@@ -24,16 +36,41 @@ from .db import Database
 from .geo import geoclip_prior, storage
 from .geo.config import GeoSettings
 from .geo.metadata import open_oriented
+from .graph import breach_years, case_graph
 from .inputs import KINDS, TEXT_KINDS, InvalidQuery, detect_kind, normalize
 from .jobs import JobRunner
 from .modules import Module, all_modules, modules_for
 
-HERE = Path(__file__).parent
-PUBLIC_PATHS = {"/login", "/healthz"}
+log = logging.getLogger("edith.web")
+
+# Reachable without EDITH's login (Access still applies to all but /healthz).
+NO_LOGIN = {"/healthz", "/api/session", "/api/login"}
+UNSAFE = {"POST", "PUT", "PATCH", "DELETE"}
+
+PHOTO_NOTE = (
+    "Metadata and GeoCLIP run on the engine server. If Claude is on, the photo is sent to Anthropic. "
+    "If Gemini is on, it goes to Google, which keeps free-tier content to improve its products. "
+    "A Google Vision key also sends it to Google."
+)
 
 
-class LoginRequired(Exception):
-    pass
+class LoginBody(BaseModel):
+    username: str = ""
+    password: str = ""
+
+
+class SearchBody(BaseModel):
+    query: str = ""
+    kind: str = "auto"
+    parent_id: int | None = None
+
+
+class NoteBody(BaseModel):
+    note: str = ""
+
+
+def _jsonable(obj):
+    return json.loads(json.dumps(obj, default=str))
 
 
 def create_app(
@@ -41,6 +78,7 @@ def create_app(
     db: Database | None = None,
     modules: list[Module] | None = None,
     inline_jobs: bool = False,
+    access: AccessVerifier | None = None,
 ) -> FastAPI:
     problems = settings.problems()
     if problems:
@@ -50,6 +88,10 @@ def create_app(
     modules = modules if modules is not None else all_modules()
     runner = JobRunner(db, settings, modules, inline=inline_jobs)
     throttle = LoginThrottle()
+    if access is None and settings.access_on:
+        access = AccessVerifier(settings.access_team_domain, settings.access_aud)
+    if access is None:
+        log.warning("Cloudflare Access check is off (EDITH_ACCESS_TEAM_DOMAIN / EDITH_ACCESS_AUD not set)")
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -61,38 +103,31 @@ def create_app(
         yield
         runner.stop()
 
-    app = FastAPI(title="EDITH", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+    app = FastAPI(title="EDITH engine", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.state.db, app.state.runner, app.state.settings = db, runner, settings
-    templates = Jinja2Templates(directory=str(HERE / "templates"))
-    templates.env.globals.update(version=__version__, kinds=KINDS, text_kinds=TEXT_KINDS)
 
-    def case_title(case: dict) -> str:
-        if case.get("kind") == "image":
-            name = storage.sidecar(settings.db_path, case["query"]).get("filename")
-            return name or f"photo {case['query'][:12]}"
-        return case.get("query", "")
-
-    templates.env.globals.update(case_title=case_title)
-    # Links come from third-party data: only ever render http(s) ones as links.
-    templates.env.tests["weblink"] = lambda u: isinstance(u, str) and u.lower().startswith(("https://", "http://"))
-    app.mount("/static", StaticFiles(directory=str(HERE / "static")), name="static")
+    def deny(status: int, msg: str) -> JSONResponse:
+        return JSONResponse({"error": msg}, status_code=status)
 
     @app.middleware("http")
     async def guard(request: Request, call_next):
         path = request.url.path
-        if path not in PUBLIC_PATHS and not path.startswith("/static/"):
-            if not request.session.get("user"):
-                if request.method == "GET":
-                    return RedirectResponse("/login", status_code=303)
-                return Response("Login required", status_code=401)
+        if path != "/healthz":
+            if access is not None:
+                try:
+                    access.verify(request.headers.get(ACCESS_HEADER))
+                except AccessDenied as e:
+                    return deny(403, str(e))
+            if path not in NO_LOGIN and not request.session.get("user"):
+                return deny(401, "Login required")
+            if request.method in UNSAFE:
+                expected = request.session.get("csrf")
+                sent = request.headers.get("x-csrf-token", "")
+                if not expected or not secrets.compare_digest(expected, sent):
+                    return deny(403, "Form expired, reload the page and try again")
         response = await call_next(request)
-        response.headers["Content-Security-Policy"] = (
-            "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "
-            "frame-ancestors 'none'; form-action 'self'; base-uri 'none'"
-        )
-        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'"
         response.headers["X-Content-Type-Options"] = "nosniff"
-        # Opening a found profile must not tell that site where you came from.
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["Cache-Control"] = "no-store"
         return response
@@ -107,102 +142,111 @@ def create_app(
         https_only=settings.cookie_secure,
     )
 
-    def csrf_token(request: Request) -> str:
-        tok = request.session.get("csrf")
-        if not tok:
-            tok = request.session["csrf"] = secrets.token_urlsafe(32)
-        return tok
+    def case_title(case: dict) -> str:
+        if case.get("kind") == "image":
+            name = storage.sidecar(settings.db_path, case["query"]).get("filename")
+            return name or f"photo {case['query'][:12]}"
+        return case.get("query", "")
 
-    def check_csrf(request: Request, token: str) -> None:
-        expected = request.session.get("csrf")
-        if not expected or not secrets.compare_digest(expected, token or ""):
-            raise HTTPException(status_code=403, detail="Form expired, reload the page and try again")
+    def module_status() -> list[dict]:
+        out = []
+        for m in modules:
+            ok, reason = m.enabled(settings)
+            out.append({"name": m.name, "label": m.label, "kinds": list(m.kinds), "on": ok, "reason": reason})
+        return out
 
-    def module_status() -> list:
-        return [(m, *m.enabled(settings)) for m in modules]
+    def load_case(case_id: int) -> dict:
+        case = db.get_case(case_id)
+        if not case:
+            raise HTTPException(404, "No such case")
+        return case
 
-    def render(request: Request, name: str, status: int = 200, **ctx) -> HTMLResponse:
-        ctx.setdefault("csrf", csrf_token(request))
-        return templates.TemplateResponse(request, name, ctx, status_code=status)
+    @app.exception_handler(HTTPException)
+    async def http_error(request: Request, exc: HTTPException):
+        return deny(exc.status_code, str(exc.detail))
 
     @app.get("/healthz")
     def healthz():
         return {"ok": True}
 
-    @app.get("/login", response_class=HTMLResponse)
-    def login_form(request: Request):
-        if request.session.get("user"):
-            return RedirectResponse("/", status_code=303)
-        return render(request, "login.html", error=None)
+    @app.get("/api/session")
+    def session(request: Request):
+        tok = request.session.get("csrf")
+        if not tok:
+            tok = request.session["csrf"] = secrets.token_urlsafe(32)
+        return {"user": request.session.get("user"), "csrf": tok, "version": __version__}
 
-    @app.post("/login")
-    def login(request: Request, username: str = Form(""), password: str = Form(""), csrf: str = Form("")):
-        check_csrf(request, csrf)
+    @app.post("/api/login")
+    def login(request: Request, body: LoginBody):
         if throttle.locked():
-            return render(request, "login.html", 429, error="Too many tries. Wait a few minutes.")
-        ok = secrets.compare_digest(username.strip().encode(), settings.username.encode()) & verify_password(
-            password, settings.password_hash
+            return deny(429, "Too many tries. Wait a few minutes.")
+        ok = secrets.compare_digest(body.username.strip().encode(), settings.username.encode()) & verify_password(
+            body.password, settings.password_hash
         )
         if not ok:
             throttle.fail()
-            return render(request, "login.html", 401, error="Wrong username or password.")
+            return deny(401, "Wrong username or password.")
         throttle.reset()
         request.session.clear()
         request.session["user"] = settings.username
-        return RedirectResponse("/", status_code=303)
+        request.session["csrf"] = csrf = secrets.token_urlsafe(32)
+        return {"user": settings.username, "csrf": csrf}
 
-    @app.post("/logout")
-    def logout(request: Request, csrf: str = Form("")):
-        check_csrf(request, csrf)
+    @app.post("/api/logout")
+    def logout(request: Request):
         request.session.clear()
-        return RedirectResponse("/login", status_code=303)
+        return {"ok": True}
 
-    @app.get("/", response_class=HTMLResponse)
-    def home(request: Request):
-        return render(request, "home.html", cases=db.list_cases(), modules=module_status(), error=None)
+    @app.get("/api/meta")
+    def meta():
+        return {
+            "version": __version__,
+            "kinds": KINDS,
+            "text_kinds": list(TEXT_KINDS),
+            "modules": module_status(),
+            "photo_note": PHOTO_NOTE,
+            "upload_max_mb": GeoSettings.from_env().upload_max_mb,
+        }
 
-    @app.post("/search")
-    def search(
-        request: Request,
-        query: str = Form(""),
-        kind: str = Form("auto"),
-        parent_id: int | None = Form(None),
-        csrf: str = Form(""),
-    ):
-        check_csrf(request, csrf)
-        if kind == "auto":
-            kind = detect_kind(query)
+    @app.get("/api/cases")
+    def list_cases():
+        cases = db.list_cases()
+        for c in cases:
+            c["title"] = case_title(c)
+            c["active"] = bool(c["active"])
+        return {"cases": cases}
+
+    @app.post("/api/search")
+    def search(body: SearchBody):
+        kind = detect_kind(body.query) if body.kind == "auto" else body.kind
         try:
             if kind not in TEXT_KINDS:
                 raise InvalidQuery("Photos are added with the upload form.")
-            q = normalize(kind, query, settings.default_region)
+            q = normalize(kind, body.query, settings.default_region)
         except InvalidQuery as e:
-            return render(request, "home.html", 400, cases=db.list_cases(), modules=module_status(), error=str(e))
+            return deny(400, str(e))
         if not modules_for(kind, modules):
-            raise HTTPException(400, "No modules handle that search type yet")
-        if parent_id is not None and not db.get_case(parent_id):
-            parent_id = None
+            return deny(400, "No modules handle that search type yet")
+        parent_id = body.parent_id if body.parent_id is not None and db.get_case(body.parent_id) else None
         case_id = db.create_case(kind, q, parent_id)
         runner.submit_case(case_id, kind, q)
-        return RedirectResponse(f"/cases/{case_id}", status_code=303)
+        return {"case_id": case_id}
 
-    @app.post("/locate")
-    async def locate(request: Request, file: UploadFile = File(...), note: str = Form(""), csrf: str = Form("")):
-        check_csrf(request, csrf)
+    @app.post("/api/locate")
+    async def locate(file: UploadFile = File(...), note: str = Form("")):
         max_mb = GeoSettings.from_env().upload_max_mb
         data = await file.read(max_mb * 1024 * 1024 + 1)
         try:
             sha = storage.save(settings.db_path, data, file.filename or "", note, max_mb)
         except storage.UploadError as e:
-            return render(request, "home.html", 400, cases=db.list_cases(), modules=module_status(),
-                          image_error=str(e), error=None)
+            return deny(400, str(e))
         case_id = db.create_case("image", sha)
         if note.strip():
             db.set_note(case_id, note.strip()[:5000])
         runner.submit_case(case_id, "image", sha)
-        return RedirectResponse(f"/cases/{case_id}", status_code=303)
+        return {"case_id": case_id}
 
-    @app.get("/images/{sha}.jpg")
+    @app.get("/api/images/{sha}.jpg")
     def image_preview(sha: str):
         """A JPEG preview, turned upright and capped at 1600 px, of a photo you uploaded."""
         try:
@@ -215,14 +259,9 @@ def create_app(
         img.save(buf, "JPEG", quality=85)
         return Response(buf.getvalue(), media_type="image/jpeg")
 
-    def load_case(case_id: int) -> dict:
-        case = db.get_case(case_id)
-        if not case:
-            raise HTTPException(404, "No such case")
-        return case
-
-    @app.get("/cases/{case_id}", response_class=HTMLResponse)
-    def case_page(request: Request, case_id: int):
+    @app.get("/api/cases/{case_id}")
+    def case_view(case_id: int):
+        """Everything the case page draws: findings grouped by module, the link graph, the timeline."""
         case = load_case(case_id)
         jobs = db.jobs_for(case_id)
         profile = build_profile(db, case_id)
@@ -236,21 +275,27 @@ def create_app(
             items.sort(key=lambda f: (order[f["effective"]], f["site"].lower()))
         if "leads" in groups:  # hand-check links go last
             groups["leads"] = groups.pop("leads")
-        active = any(j["status"] in ("queued", "running") for j in jobs)
-        photo = storage.sidecar(settings.db_path, case["query"]) if case["kind"] == "image" else None
-        return render(
-            request,
-            "case.html",
-            photo=photo,
-            case=case,
-            jobs=jobs,
-            groups=groups,
-            labels=labels,
-            profile=profile,
-            active=active,
-        )
+        graph = case_graph(case, groups, labels, profile)
+        graph["edges"] = [
+            {"a": e["a"]["id"], "b": e["b"]["id"], "x1": e["a"]["x"], "y1": e["a"]["y"],
+             "x2": e["b"]["x"], "y2": e["b"]["y"], "label": e["label"]}
+            for e in graph.get("edges", [])
+        ]
+        case["title"] = case_title(case)
+        body = {
+            "case": case,
+            "jobs": jobs,
+            "groups": [{"module": m, "label": labels.get(m, m), "items": items} for m, items in groups.items()],
+            "labels": labels,
+            "profile": dataclasses.asdict(profile),
+            "active": any(j["status"] in ("queued", "running") for j in jobs),
+            "graph": graph,
+            "years": breach_years(groups),
+            "photo": storage.sidecar(settings.db_path, case["query"]) if case["kind"] == "image" else None,
+        }
+        return _jsonable(body)
 
-    @app.get("/cases/{case_id}/export.json")
+    @app.get("/api/cases/{case_id}/export.json")
     def case_json(case_id: int):
         case = load_case(case_id)
         profile = build_profile(db, case_id)
@@ -268,32 +313,29 @@ def create_app(
             "pivots": profile.pivots,
         }
         return JSONResponse(
-            json.loads(json.dumps(body, default=str)),
+            _jsonable(body),
             headers={"Content-Disposition": f'attachment; filename="edith-case-{case_id}.json"'},
         )
 
-    @app.post("/cases/{case_id}/note")
-    def case_note(request: Request, case_id: int, note: str = Form(""), csrf: str = Form("")):
-        check_csrf(request, csrf)
+    @app.post("/api/cases/{case_id}/note")
+    def case_note(case_id: int, body: NoteBody):
         load_case(case_id)
-        db.set_note(case_id, note[:5000])
-        return RedirectResponse(f"/cases/{case_id}", status_code=303)
+        db.set_note(case_id, body.note[:5000])
+        return {"ok": True}
 
-    @app.post("/cases/{case_id}/rerun")
-    def case_rerun(request: Request, case_id: int, csrf: str = Form("")):
-        check_csrf(request, csrf)
+    @app.post("/api/cases/{case_id}/rerun")
+    def case_rerun(case_id: int):
         case = load_case(case_id)
         new_id = db.create_case(case["kind"], case["query"], case["parent_id"])
         runner.submit_case(new_id, case["kind"], case["query"])
-        return RedirectResponse(f"/cases/{new_id}", status_code=303)
+        return {"case_id": new_id}
 
-    @app.post("/cases/{case_id}/delete")
-    def case_delete(request: Request, case_id: int, csrf: str = Form("")):
-        check_csrf(request, csrf)
+    @app.post("/api/cases/{case_id}/delete")
+    def case_delete(case_id: int):
         case = load_case(case_id)
         db.delete_case(case_id)
         if case["kind"] == "image" and not db.cases_with_query("image", case["query"]):
             storage.delete(settings.db_path, case["query"])
-        return RedirectResponse("/", status_code=303)
+        return {"ok": True}
 
     return app
