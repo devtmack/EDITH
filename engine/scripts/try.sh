@@ -79,6 +79,13 @@ if [ -e "$VPY" ] && ! usable "$VPY"; then
   broken_venv "$@"
 fi
 
+# 3b. A .pydeps install from an earlier fallback run.
+DEPS="$ENGINE/.pydeps"
+if [ -n "${PY:-}" ] && [ -d "$DEPS" ] &&
+   PYTHONPATH="$DEPS:$ENGINE/src" has_engine "$PY"; then
+  PYTHONPATH="$DEPS:$ENGINE/src" exec "$PY" -m edith_engine.cli "$@"
+fi
+
 # 4. Make the venv if needed, install the engine, run.
 if [ ! -x "$VPY" ]; then
   if [ -z "${PY:-}" ]; then
@@ -86,12 +93,17 @@ if [ ! -x "$VPY" ]; then
     exit 69
   fi
   echo "EDITH: first run, creating $VENV with $PY" >&2
-  if ! "$PY" -m venv "$VENV"; then
-    echo "EDITH: '$PY -m venv' failed. On Debian/Ubuntu: sudo apt install python3-venv" >&2
+  if ! "$PY" -m venv "$VENV" || ! usable "$VPY"; then
     rm -rf "$VENV"
-    exit 69
+    # Relocated Python builds cannot make a venv (venv copies a stale prefix).
+    # Install into .pydeps and run with PYTHONPATH instead of failing.
+    echo "EDITH: venv is not usable with this Python; falling back to $DEPS" >&2
+    HOME_PREFIX="${PYTHONHOME:-$("$PY" -c 'import sys; print(sys.base_prefix)' 2>/dev/null || true)}"
+    if [ -n "$HOME_PREFIX" ]; then export PYTHONHOME="$HOME_PREFIX"; fi
+    "$PY" -m pip install --quiet --disable-pip-version-check --target "$DEPS" "${ENGINE}[dev]" \
+      || { echo "EDITH: could not install the engine. Try: $PY -m pip install --target '$DEPS' '$ENGINE[dev]'" >&2; exit 69; }
+    PYTHONPATH="$DEPS:$ENGINE/src" exec "$PY" -m edith_engine.cli "$@"
   fi
-  usable "$VPY" || broken_venv "$@"
 fi
 
 echo "EDITH: installing the engine into $VENV" >&2
