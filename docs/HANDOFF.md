@@ -86,12 +86,11 @@ Files: `edith/modules/email_xposedornot.py`, `edith/modules/email_hibp.py`,
 `web/public/_redirects` rewrites other paths to `index.html` so `/cases/12` doesn't 404
 on Cloudflare Pages. Pages Functions run before this rule; `/api/*` is unaffected.
 
-### ⬜ T4 — People pages (the profile store has no routes yet)
+### ✅ T4 — People pages (routes and the site)
 
-`edith/profiles/` exists and is tested but the browser cannot reach it. The API module
-was drafted on the local branch `wip/profiles-api` (uncommitted to main): routes under
-`/api/profiles`, serialised shapes, `run_guarded()` error mapping, and 16 pytest cases.
-Reuse it, review it, then add the site.
+Done: routes under `/api/profiles` (below), `run_guarded()` error mapping, 16 pytest
+cases, and the People pages in `app.js` (list, person, marks, facts, links, merge,
+case → person). The card is resolved on `GET /api/profiles/{id}` as `card`.
 
 Contract (already drafted; keep it or improve it deliberately):
 
@@ -118,10 +117,10 @@ Static paths must be declared before `/{profile_id}` (FastAPI matches in order).
 must say `profiles.on = false`. Route everything through `run_guarded()` so a bad state
 is a 400, a missing row a 404, never a 500.
 
-Done when: pytest covers the routes (draft has 16), a person page in `app.js` shows
-identifiers + facts + links with yes/no/maybe buttons, and `npm test` passes.
+Done: covered by `tests/test_profile_api.py`; the person page shows the card,
+identifiers, facts and links with yes/maybe/no buttons.
 
-### ⬜ T5 — The person card (the owner's main goal)
+### ✅ T5 — The person card (the owner's main goal)
 
 Every profile should resolve to: **name, picture, primary IP, home address, most
 frequent address**, and when those aren't known, the **smallest place it can defend**

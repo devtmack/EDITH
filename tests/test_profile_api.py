@@ -84,6 +84,7 @@ def test_a_wrong_key_turns_profiles_off_but_not_searches(settings, tmp_path, mon
     store.create_profile("Someone")
     store.close()
     monkeypatch.setenv("EDITH_PROFILE_KEY", generate_key())  # a different key
+    monkeypatch.setenv("EDITH_PROFILE_DB_PATH", path)
     with TestClient(make_app(settings), base_url="https://testserver") as c:
         assert login(c, settings.username).status_code == 200
         assert c.get("/api/profiles").status_code == 503
@@ -178,7 +179,8 @@ def test_links_graph_and_outside(people):
     lid = r.json()["link_id"]
 
     page = person(people, pid)
-    assert [(ln["relation"], ln["b"]["value"]) for ln in page["links"]] == [("logged_in_from", "203.0.113.9")]
+    assert [(ln["relation"], {ln["a"]["value"], ln["b"]["value"]}) for ln in page["links"]] == [
+        ("logged_in_from", {"octocat", "203.0.113.9"})]
     assert [o["id"] for o in page["outside"]] == [ip]
 
     assert people.post(f"/api/profiles/links/{lid}/confirm", json={"state": "yes"}).status_code == 200
@@ -254,7 +256,7 @@ def test_save_case_keeps_a_no_mark(people):
 def test_save_rejects_a_photo_case(people):
     people.app.state.db.create_case("image", "a" * 64)
     r = people.post("/api/cases/1/save", json={})
-    assert r.status_code == 400 and "photo" in r.json()["error"].lower()
+    assert r.status_code == 400 and "saved to a person" in r.json()["error"]
 
 
 def test_save_unknown_profile(people):

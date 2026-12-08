@@ -56,8 +56,18 @@ No data brokers or people-search sites are used.
 ## Saved profiles
 
 `edith/profiles/` keeps one profile per person that persists across lookups, so a
-later search of the same person reads back what's already known. Engine only for now:
-the pages to view profiles and mark facts come later.
+later search of the same person reads back what's already known. Open **People** in
+the site to see them, mark an item yes / maybe / no with one click, add identifiers,
+facts and links by hand, or merge two people. A case page offers "Save findings to a
+person", and shows the saved person already holding the search term.
+
+**The card.** Each person is resolved into the five things you want to know, with the
+provenance behind every one: name, picture, primary IP, home address and most frequent
+address. Anything the sources haven't supplied stays empty and says why; nothing is
+invented. The **pin** is the smallest place the evidence defends — an address if one
+was given, otherwise city and region ("Richmond, VA"), never a street that wasn't
+reported. Values are marked confirmed (you said yes), derived (a source reported it) or
+guessed (worked out from a handle). `edith/profiles/card.py` is pure and tested.
 
 - **Identifiers** (username, email, phone, IP, name, platform account like
   `instagram:johndoe123`, profile link) link many-to-many: one profile holds many,

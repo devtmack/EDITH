@@ -22,6 +22,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
 from ..inputs import InvalidQuery
+from .card import resolve_card
 from .crypto import DecryptError, ProfileKeyError
 from .store import (
     CONFIRM_STATES,
@@ -196,7 +197,19 @@ def merge(body: Merge, store: ProfileStore = Depends(get_store)) -> dict[str, An
 
 @router.get("")
 def list_people(store: ProfileStore = Depends(get_store)) -> dict[str, Any]:
-    return {"profiles": [_summary(s) for s in run_guarded(store.list_profiles)], "states": list(CONFIRM_STATES)}
+    """Summaries, plus the card's pin and picture so the list shows a face and a place.
+    A profile that can't be decrypted is still listed, without them."""
+    out = []
+    for summary in run_guarded(store.list_profiles):
+        item = _summary(summary)
+        try:
+            card = resolve_card(store.get_profile(summary.id))
+            item["pin"] = card.pin.value
+            item["picture"] = card.picture.value
+        except DecryptError:
+            item["pin"] = item["picture"] = ""
+        out.append(item)
+    return {"profiles": out, "states": list(CONFIRM_STATES)}
 
 
 @router.post("")
@@ -211,6 +224,7 @@ def get_person(profile_id: str, store: ProfileStore = Depends(get_store)) -> dic
     graph = run_guarded(lambda: store.graph(profile_id))
     return {
         "profile": _profile(profile),
+        "card": resolve_card(profile).as_dict(),
         "links": [_link(ln) for ln in graph.links],
         "outside": [{"id": o.id, "kind": o.kind, "value": o.value} for o in graph.outside],
     }
