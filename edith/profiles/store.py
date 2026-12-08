@@ -40,12 +40,13 @@ import re
 import sqlite3
 import threading
 import uuid
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
+from ..inputs import InvalidQuery
 from .crypto import Cipher, DecryptError, ProfileKeyError
 from .identifiers import normalize_identifier
 
@@ -56,6 +57,7 @@ MAX_LABEL = 200
 MAX_NOTES = 20_000
 MAX_FACT = 4_000
 MAX_SOURCES = 50  # per row; the oldest drop off first
+MAX_CONTEXT = 200  # case identifiers weighed when narrowing who a search could be
 KEY_CHECK = b"EDITH profile store key check v1"
 
 SCHEMA = """
@@ -238,6 +240,34 @@ class ProfileMatch:
 
     profile: ProfileSummary
     confirm: str  # the confirm state of that identifier on that profile
+
+
+@dataclass
+class Candidate:
+    """A saved person a search could be about, and the evidence for and against.
+
+    `confirm` is the mark on the searched identifier itself, or "" when this person
+    doesn't hold it and is only here through the case's other identifiers.
+    `shared` counts the case's identifiers this person holds that are not marked no
+    (the searched one included); `shared_yes` how many of those are marked yes;
+    `against` how many the person holds marked no."""
+
+    profile: ProfileSummary
+    confirm: str
+    shared: int = 0
+    shared_yes: int = 0
+    against: int = 0
+    sources: int = 0
+
+
+@dataclass
+class Candidates:
+    """Who a search could be about. A yes on the searched identifier pins a person
+    (confirmed); a no rules them out; everything else is possible, best first."""
+
+    confirmed: list[Candidate] = field(default_factory=list)
+    possible: list[Candidate] = field(default_factory=list)
+    ruled_out: list[Candidate] = field(default_factory=list)
 
 
 @dataclass
@@ -514,6 +544,75 @@ class ProfileStore:
             rows = c.execute(sql, (ident.id,)).fetchall()
         return [ProfileMatch(profile=self._summary(r), confirm=r["pi_confirm"]) for r in rows]
 
+    def candidates(self, kind: str, value: str,
+                   context: Iterable[tuple[str, str]] = ()) -> Candidates:
+        """Which saved people this search could be about, narrowed by your marks.
+
+        `kind`/`value` is the searched identifier. `context` is whatever else the case
+        found (other usernames, emails, names); a person holding none of the searched
+        identifier can still be possible through those. Values that don't validate are
+        skipped, never echoed.
+
+        - confirmed: the searched identifier is marked yes on that person.
+        - ruled_out: it is marked no, or the person doesn't hold it and every case
+          identifier they do hold is marked no.
+        - possible: the rest. Maybe before unset before not-held, then more shared
+          identifiers, then (to break ties) more of them marked yes, fewer marked
+          no, more sources, most recently updated.
+        """
+        primary = self._index_of(kind, value)  # a bad search term is a 400, not an empty list
+        roles: dict[bytes, bool] = {primary: True}
+        for k, v in context:
+            if len(roles) > MAX_CONTEXT:
+                break
+            try:
+                roles.setdefault(self._index_of(k, v), False)
+            except InvalidQuery:
+                continue
+        marks = "(" + ",".join("?" * len(roles)) + ")"
+        with self.tx() as c:
+            rows = c.execute(
+                "SELECT pi.profile_id, pi.identifier_id, pi.confirm, pi.sources, i.idx FROM profile_identifiers pi "
+                f"JOIN identifiers i ON i.id=pi.identifier_id WHERE i.idx IN {marks}", list(roles)).fetchall()
+            by_profile: dict[str, list[sqlite3.Row]] = {}
+            for r in rows:
+                by_profile.setdefault(r["profile_id"], []).append(r)
+            summaries = {}
+            if by_profile:
+                pmarks = "(" + ",".join("?" * len(by_profile)) + ")"
+                summaries = {r["id"]: self._summary(r) for r in c.execute(
+                    f"""SELECT p.*,
+                          (SELECT COUNT(*) FROM profile_identifiers x WHERE x.profile_id=p.id) AS n_ids,
+                          (SELECT COUNT(*) FROM facts f WHERE f.profile_id=p.id) AS n_facts
+                        FROM profiles p WHERE p.id IN {pmarks}""", list(by_profile)).fetchall()}
+            out = Candidates()
+            for pid, hits in by_profile.items():
+                cand = Candidate(profile=summaries[pid], confirm="")
+                for r in hits:
+                    if roles[bytes(r["idx"])]:
+                        cand.confirm = r["confirm"]
+                    if r["confirm"] == "no":
+                        cand.against += 1
+                        continue
+                    cand.shared += 1
+                    cand.shared_yes += r["confirm"] == "yes"
+                    cand.sources += len(self._dec_sources(
+                        r["sources"], f"profile_identifiers:sources:{pid}:{r['identifier_id']}"))
+                if cand.confirm == "yes":
+                    out.confirmed.append(cand)
+                elif cand.confirm == "no" or not cand.shared:
+                    out.ruled_out.append(cand)
+                else:
+                    out.possible.append(cand)
+        for group in (out.confirmed, out.possible, out.ruled_out):
+            group.sort(key=lambda x: x.profile.updated_at, reverse=True)
+            group.sort(key=lambda x: (_CANDIDATE_ORDER[x.confirm], -x.shared, -x.shared_yes, x.against, -x.sources))
+        return out
+
+    def _index_of(self, kind: str, value: str) -> bytes:
+        n = normalize_identifier(kind, value, self.default_region)
+        return self._c.index("identifier", n.kind, n.canonical)
+
     # ---- links between identifiers ----------------------------------------------
 
     def link_identifiers(self, a_id: str, b_id: str, relation: str, source: Source | None = None,
@@ -746,6 +845,7 @@ class ProfileStore:
 
 
 _RANK = {"unset": 0, "maybe": 1, "no": 2, "yes": 3}
+_CANDIDATE_ORDER = {"yes": 0, "maybe": 1, "unset": 2, "": 3, "no": 4}
 
 
 def _stronger(a: str, b: str) -> str:
@@ -771,6 +871,6 @@ def _clean_notes(notes: str) -> str:
 
 
 __all__ = [
-    "CONFIRM_STATES", "Fact", "Graph", "Identifier", "Link", "NotFound", "Profile", "ProfileIdentifier",
+    "CONFIRM_STATES", "Candidate", "Candidates", "Fact", "Graph", "Identifier", "Link", "NotFound", "Profile", "ProfileIdentifier",
     "ProfileMatch", "ProfileStore", "ProfileSummary", "Source",
 ]

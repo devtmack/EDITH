@@ -12,10 +12,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from ..correlate import BREACH_MODULES, case_tree
+from ..correlate import BREACH_MODULES, build_profile, case_tree
 from ..db import Database
 from ..inputs import InvalidQuery
-from .store import ProfileMatch, ProfileStore, Source
+from .store import Candidates, ProfileMatch, ProfileStore, Source
 
 CASE_KINDS = ("username", "email", "phone", "name")
 
@@ -37,6 +37,22 @@ def profiles_for_case(store: ProfileStore, db: Database, case_id: int) -> list[P
         return store.find_profiles(case["kind"], case["query"])
     except InvalidQuery:
         return []
+
+
+def candidates_for_case(store: ProfileStore, db: Database, case_id: int) -> Candidates:
+    """Which saved people this case could be about: the search term, weighed with the
+    linked cases' search terms and the usernames, emails and names its findings report."""
+    case = db.get_case(case_id)
+    if not case or case["kind"] not in CASE_KINDS:
+        return Candidates()
+    found = build_profile(db, case_id)
+    context = [(c["kind"], c["query"]) for c in found.cases if c["kind"] in CASE_KINDS]
+    for key, kind in (("usernames", "username"), ("emails", "email"), ("names", "name")):
+        context += [(kind, v) for v, _n in found.identifiers.get(key, [])]
+    try:
+        return store.candidates(case["kind"], case["query"], context)
+    except InvalidQuery:
+        return Candidates()
 
 
 def ingest_case(store: ProfileStore, db: Database, case_id: int, profile_id: str,
