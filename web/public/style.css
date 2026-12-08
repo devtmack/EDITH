@@ -214,6 +214,9 @@ table.props td:first-child{color:var(--muted);width:38%}
 .kv th{width:35%;color:var(--muted);font-weight:400}
 details{margin-top:8px}
 summary{cursor:pointer;color:var(--blue5)}
+.ruled summary{padding:4px 15px;font-size:12px}
+.cands a.row{color:inherit;text-decoration:none}
+.cands a.row:hover{background:rgba(143,153,168,.15);text-decoration:none}
 pre{white-space:pre-wrap;word-break:break-word;background:rgba(17,20,24,.3);box-shadow:var(--sh0);padding:6px 8px;border-radius:var(--r);font:12px/1.4 var(--mono);max-height:240px;overflow:auto}
 code{font-family:var(--mono);font-size:12px}
 .trace li{margin-bottom:8px}

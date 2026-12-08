@@ -499,9 +499,7 @@ async function showCase(caseId, { keepSelection = false, pane: wanted = "" } = {
         <button class="btn danger" data-action="delete" data-case="${c.id}">${icon("trash")}Delete</button>
       </div>
     </div>
-    ${data.saved_profiles.length ? h`<div class="gh"><span>SAVED PERSON</span><span>${data.saved_profiles.length}</span></div>
-    <p class="note">This search term is already on a saved person.</p>
-    <ul class="list">${data.saved_profiles.map((sp) => h`<li class="row"><a href="/profiles/${sp.id}">${icon("people")}<span>${sp.label}</span></a><span class="sp"></span><span class="tag ${sp.confirm === "yes" ? "ok" : "min"}">${sp.confirm}</span></li>`)}</ul>` : ""}
+    ${candidatesPanel(data.candidates)}
     ${meta.profiles && meta.profiles.on && ["username", "email", "phone", "name"].includes(c.kind) ? h`
     <div class="gh"><span>SAVE TO A PERSON</span></div>
     <form data-action="save-case" data-case="${c.id}" class="stack sec">
@@ -552,6 +550,25 @@ async function showCase(caseId, { keepSelection = false, pane: wanted = "" } = {
 </main>`);
   if (graph.nodes.length) pick(state.selected);
   if (active) state.timer = setTimeout(refreshIfIdle, 5000);
+}
+
+// Which saved people a case could be about. Your marks narrow it: a yes on the search
+// term pins a person, a no moves them to "ruled out" (kept, so a mis-tap is easy to undo).
+const WHY_MARK = { yes: "search term marked yes", maybe: "search term marked maybe", unset: "holds the search term",
+  no: "search term marked no", "": "through what this case found" };
+
+export function candidatesPanel(cands) {
+  if (!cands) return "";
+  const { confirmed = [], possible = [], ruled_out: out = [] } = cands;
+  if (!confirmed.length && !possible.length && !out.length) return "";
+  const why = (c) => [WHY_MARK[c.confirm] ?? "", plural(c.shared, "shared identifier"),
+    c.shared_yes ? `${c.shared_yes} marked yes` : "", c.against ? `${c.against} marked no` : ""].filter(Boolean).join(" · ");
+  const item = (c, tag, cls, off = "") => h`<li><a class="row tall${off}" href="/profiles/${c.id}">${icon("people")}<div class="t"><b>${c.label}</b><span class="wrap">${why(c)}</span></div><span class="tag ${cls}">${tag}</span></a></li>`;
+  return h`<div class="gh"><span>WHO THIS COULD BE</span><span>${confirmed.length + possible.length}</span></div>
+    <p class="note">Saved people who hold this search term or what the case found. Mark identifiers yes or no on a person to narrow this list.</p>
+    <ul class="list cands">${confirmed.map((c) => item(c, "confirmed", "ok"))}${possible.map((c) => item(c, c.confirm === "maybe" ? "maybe" : "possible", c.confirm === "maybe" ? "warn" : "min"))}</ul>
+    ${out.length ? h`<details class="ruled"><summary>Ruled out (${out.length})</summary>
+      <ul class="list cands">${out.map((c) => item(c, "ruled out", "bad", " off"))}</ul></details>` : ""}`;
 }
 
 // While a case runs, reload it every 5 seconds, but not while you're typing a note.

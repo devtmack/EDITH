@@ -7,7 +7,7 @@ store, return JSON. The store does the encryption and the blind indexes; nothing
 here logs a person's values.
 
 Route order matters: FastAPI matches in declaration order and a profile id is a
-plain string, so the static paths (`/match`, `/merge`, `/links/...`) are declared
+plain string, so the static paths (`/match`, `/candidates`, `/merge`, `/links/...`) are declared
 before `/{profile_id}`.
 
 With no key the store is off, `get_store` answers 503 and the site says why.
@@ -26,6 +26,8 @@ from .card import resolve_card
 from .crypto import DecryptError, ProfileKeyError
 from .store import (
     CONFIRM_STATES,
+    Candidate,
+    Candidates,
     Fact,
     Link,
     NotFound,
@@ -187,6 +189,26 @@ def match(
     """Saved profiles that already hold this identifier. What a new search reads back."""
     found: list[ProfileMatch] = run_guarded(lambda: store.find_profiles(kind, value))
     return {"profiles": [{"id": m.profile.id, "label": m.profile.label, "confirm": m.confirm} for m in found]}
+
+
+@router.get("/candidates")
+def candidates(
+    kind: str,
+    value: str,
+    store: ProfileStore = Depends(get_store),
+) -> dict[str, Any]:
+    """Which saved people this identifier could belong to, narrowed by your marks:
+    confirmed (marked yes), possible (best first) and ruled out (marked no)."""
+    return candidates_json(run_guarded(lambda: store.candidates(kind, value)))
+
+
+def candidates_json(found: Candidates) -> dict[str, Any]:
+    def one(c: Candidate) -> dict[str, Any]:
+        return {"id": c.profile.id, "label": c.profile.label, "confirm": c.confirm, "shared": c.shared,
+                "shared_yes": c.shared_yes, "against": c.against, "sources": c.sources}
+
+    return {"confirmed": [one(c) for c in found.confirmed], "possible": [one(c) for c in found.possible],
+            "ruled_out": [one(c) for c in found.ruled_out]}
 
 
 @router.post("/merge")

@@ -42,10 +42,10 @@ from .inputs import KINDS, TEXT_KINDS, InvalidQuery, detect_kind, normalize
 from .jobs import JobRunner
 from .modules import Module, all_modules, modules_for
 from .profiles import ProfileKeyError, ProfileSettings, ProfileStore, open_store
+from .profiles.api import candidates_json, run_guarded
 from .profiles.api import router as profiles_router
-from .profiles.api import run_guarded
 from .profiles.identifiers import KINDS as PROFILE_KINDS
-from .profiles.ingest import CASE_KINDS, ingest_case, profiles_for_case
+from .profiles.ingest import CASE_KINDS, candidates_for_case, ingest_case, profiles_for_case
 
 log = logging.getLogger("edith.web")
 
@@ -334,10 +334,11 @@ def create_app(
             for e in graph.get("edges", [])
         ]
         case["title"] = case_title(case)
-        saved = []
+        saved, candidates = [], None
         if profiles is not None and case["kind"] in CASE_KINDS:
             saved = [{"id": m.profile.id, "label": m.profile.label, "confirm": m.confirm}
                      for m in profiles_for_case(profiles, db, case_id)]
+            candidates = candidates_json(candidates_for_case(profiles, db, case_id))
         body = {
             "case": case,
             "jobs": jobs,
@@ -348,6 +349,7 @@ def create_app(
             "graph": graph,
             "years": breach_years(groups),
             "saved_profiles": saved,
+            "candidates": candidates,
             "photo": storage.sidecar(settings.db_path, case["query"]) if case["kind"] == "image" else None,
         }
         return _jsonable(body)

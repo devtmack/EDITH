@@ -103,13 +103,26 @@ Today the engines rarely supply a picture, an IP or an address:
 - **Address**: self-published locations (Gravatar/GitHub/Maigret), photo EXIF GPS, and
   reverse geocoding are the defensible sources.
 
-### 🔶 T7 — Narrowing (needs the owner's decision)
+### ✅ T7 — Narrowing
 
-A `yes` should pin a person and a `no` should rule a candidate **out** of the match list,
-not just get stored. Design: `store.candidates(kind, value)` returning
-`{confirmed, possible, ruled_out}` and surfaced on the case page as "which saved people
-could this be". Confirm the desired ranking with the owner before shipping; it changes
-what a search returns.
+A `yes` pins a person and a `no` rules a candidate out of the match list. The owner
+approved this ranking on 2026-12-08.
+
+`ProfileStore.candidates(kind, value, context=())` returns `{confirmed, possible,
+ruled_out}`; `context` is the case's other identifiers (linked cases' search terms plus
+the usernames, emails and names its findings report; see `ingest.candidates_for_case`).
+
+- confirmed: the searched identifier is marked yes on that person.
+- ruled_out: it is marked no, or the person doesn't hold it and every case identifier
+  they do hold is marked no. Shown folded on the case page, not deleted.
+- possible: the rest. Maybe, then unset, then not-held; then more shared identifiers
+  (a "no" doesn't count as shared); ties go to more marked yes, fewer marked no, more
+  sources, most recently updated.
+
+Served as `GET /api/profiles/candidates?kind=&value=` and as `candidates` on
+`GET /api/cases/{id}`; the case page shows it as "Who this could be". Files:
+`edith/profiles/store.py`, `ingest.py`, `api.py`, `edith/web.py`, `web/public/app.js`.
+Tests: `tests/test_profile_narrowing.py`, `web/test/app.test.js`.
 
 ## Open questions for the owner
 

@@ -31,6 +31,25 @@ test("every icon the engine names is in icons.js", () => {
   for (const [, name] of app.matchAll(/icon\("([a-z-]+)"/g)) assert.ok(ICONS[name], name);
 });
 
+test("candidates panel: confirmed first, ruled out folded away, text escaped", async () => {
+  const { candidatesPanel } = await import("../public/app.js");
+  assert.equal(candidatesPanel(null), "");
+  assert.equal(candidatesPanel({ confirmed: [], possible: [], ruled_out: [] }), "");
+  const one = (id, label, confirm, extra = {}) => ({ id, label, confirm, shared: 1, shared_yes: 0, against: 0, sources: 1, ...extra });
+  const html = String(candidatesPanel({
+    confirmed: [one("a".repeat(32), "Pinned", "yes", { shared_yes: 1 })],
+    possible: [one("b".repeat(32), "<script>x</script>", "maybe"), one("c".repeat(32), "Side", "")],
+    ruled_out: [one("d".repeat(32), "Gone", "no", { shared: 0, against: 1 })],
+  }));
+  assert.ok(!html.includes("<script>"));
+  assert.ok(html.includes("&lt;script&gt;"));
+  assert.ok(html.indexOf("Pinned") < html.indexOf("Side"));
+  assert.ok(html.indexOf("<details") < html.indexOf("Gone"), "ruled out sits inside the fold");
+  assert.match(html, /Ruled out \(1\)/);
+  assert.match(html, /through what this case found/);
+  assert.match(html, /<span>WHO THIS COULD BE<\/span><span>3<\/span>/);
+});
+
 test("profile pictures come from the engine and captions are escaped", () => {
   const html = String(picturesCard([
     { finding_id: 7, n: 1, site: "<b>evil</b>", url: "javascript:alert(1)", confidence: "high" },
