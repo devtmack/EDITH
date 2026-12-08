@@ -1,9 +1,0 @@
----
-description: Agent instructions for EDITH
-alwaysApply: true
----
-
-All agent instructions for this repository are in AGENTS.md at the repository root.
-Read it first.
-
-@AGENTS.md
