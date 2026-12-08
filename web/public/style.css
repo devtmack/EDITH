@@ -237,3 +237,12 @@ code{font-family:var(--mono);font-size:12px}
   .table th,.table td{padding:7px 8px}
   table.props td:first-child{width:42%}
 }
+
+/* saved people */
+.ws.single{grid-template-columns:minmax(0,1fr)}
+.marks{display:inline-flex;gap:2px;flex-wrap:wrap}
+.mark{min-width:28px;padding:2px 5px}
+.mark.on.yes{background:rgba(35,133,81,.3);color:var(--green5)}
+.mark.on.maybe{background:rgba(200,118,25,.3);color:var(--orange5)}
+.mark.on.no{background:rgba(205,66,70,.3);color:var(--red5)}
+.mark.on.unset{background:rgba(143,153,168,.2);color:var(--g5)}

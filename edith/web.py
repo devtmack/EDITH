@@ -40,6 +40,11 @@ from .graph import breach_years, case_graph
 from .inputs import KINDS, TEXT_KINDS, InvalidQuery, detect_kind, normalize
 from .jobs import JobRunner
 from .modules import Module, all_modules, modules_for
+from .profiles import ProfileKeyError, ProfileSettings, ProfileStore, open_store
+from .profiles.api import router as profiles_router
+from .profiles.api import run_guarded
+from .profiles.identifiers import KINDS as PROFILE_KINDS
+from .profiles.ingest import CASE_KINDS, ingest_case, profiles_for_case
 
 log = logging.getLogger("edith.web")
 
@@ -69,6 +74,12 @@ class NoteBody(BaseModel):
     note: str = ""
 
 
+class SaveBody(BaseModel):
+    profile_id: str | None = None
+    label: str = ""
+    include_linked: bool = True
+
+
 def _jsonable(obj):
     return json.loads(json.dumps(obj, default=str))
 
@@ -79,6 +90,7 @@ def create_app(
     modules: list[Module] | None = None,
     inline_jobs: bool = False,
     access: AccessVerifier | None = None,
+    profiles: ProfileStore | None = None,
 ) -> FastAPI:
     problems = settings.problems()
     if problems:
@@ -93,6 +105,23 @@ def create_app(
     if access is None:
         log.warning("Cloudflare Access check is off (EDITH_ACCESS_TEAM_DOMAIN / EDITH_ACCESS_AUD not set)")
 
+    # Saved people. With no key the store stays off (`edith/profiles/config.py`);
+    # a key that doesn't match the store turns it off with the reason on show rather
+    # than taking the searches down with it.
+    owns_profiles = False
+    profiles_off = ""
+    if profiles is None:
+        try:
+            profile_settings = ProfileSettings.from_env()
+            if profile_settings.enabled:
+                profiles, owns_profiles = open_store(profile_settings), True
+            else:
+                profiles_off = ("Saved profiles are off: set EDITH_PROFILE_KEY "
+                                "(make one with: python -m edith.profiles keygen)")
+        except ProfileKeyError as e:
+            profiles_off = f"Saved profiles are off: {e}"
+            log.error("saved profiles are off: %s", e)
+
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         runner.start()
@@ -102,9 +131,12 @@ def create_app(
             app.state.geoclip_preload.start()
         yield
         runner.stop()
+        if owns_profiles and profiles is not None:
+            profiles.close()
 
     app = FastAPI(title="EDITH engine", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.state.db, app.state.runner, app.state.settings = db, runner, settings
+    app.state.profiles, app.state.profiles_off = profiles, profiles_off
 
     def deny(status: int, msg: str) -> JSONResponse:
         return JSONResponse({"error": msg}, status_code=status)
@@ -141,6 +173,8 @@ def create_app(
         same_site="strict",
         https_only=settings.cookie_secure,
     )
+
+    app.include_router(profiles_router)
 
     def case_title(case: dict) -> str:
         if case.get("kind") == "image":
@@ -206,6 +240,8 @@ def create_app(
             "modules": module_status(),
             "photo_note": PHOTO_NOTE,
             "upload_max_mb": GeoSettings.from_env().upload_max_mb,
+            "profiles": {"on": profiles is not None, "reason": profiles_off},
+            "profile_kinds": PROFILE_KINDS,
         }
 
     @app.get("/api/cases")
@@ -282,6 +318,10 @@ def create_app(
             for e in graph.get("edges", [])
         ]
         case["title"] = case_title(case)
+        saved = []
+        if profiles is not None and case["kind"] in CASE_KINDS:
+            saved = [{"id": m.profile.id, "label": m.profile.label, "confirm": m.confirm}
+                     for m in profiles_for_case(profiles, db, case_id)]
         body = {
             "case": case,
             "jobs": jobs,
@@ -291,6 +331,7 @@ def create_app(
             "active": any(j["status"] in ("queued", "running") for j in jobs),
             "graph": graph,
             "years": breach_years(groups),
+            "saved_profiles": saved,
             "photo": storage.sidecar(settings.db_path, case["query"]) if case["kind"] == "image" else None,
         }
         return _jsonable(body)
@@ -337,5 +378,27 @@ def create_app(
         if case["kind"] == "image" and not db.cases_with_query("image", case["query"]):
             storage.delete(settings.db_path, case["query"])
         return {"ok": True}
+
+    @app.post("/api/cases/{case_id}/save")
+    def case_save(case_id: int, body: SaveBody):
+        """Save a case's search term and findings into a person, new or existing.
+        Everything saved starts "unset"; marks already on the profile are kept."""
+        store = profiles
+        if store is None:
+            return deny(503, profiles_off or "Saved profiles are off")
+        case = load_case(case_id)
+        if case["kind"] not in CASE_KINDS:
+            return deny(400, "Only username, email, phone and name cases can be saved to a person")
+        if body.profile_id:
+            run_guarded(lambda: store.get_profile(body.profile_id))
+            profile_id, created = body.profile_id, False
+        else:
+            label = body.label.strip() or case_title(case) or case["query"]
+            profile_id = run_guarded(lambda: store.create_profile(label))
+            created = True
+        report = run_guarded(
+            lambda: ingest_case(store, db, case_id, profile_id, include_linked=body.include_linked)
+        )
+        return {"profile_id": profile_id, "created": created, "report": dataclasses.asdict(report)}
 
     return app

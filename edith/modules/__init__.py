@@ -6,13 +6,40 @@ To add a module (photo metadata, image geolocation, ...): subclass Module, set
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass, field
+from email.utils import parsedate_to_datetime
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from ..config import Settings
 
 CONFIDENCE = ("high", "medium", "low")
+
+# Statuses worth a second try: the server's problem, not ours.
+RETRY_STATUS = {408, 425, 500, 502, 503, 504}
+
+
+def retry_after_seconds(headers: "Mapping[str, str]", default: float = 30.0) -> float:
+    """Seconds to wait from a Retry-After header, in either form the RFC allows
+    (delay-seconds or an HTTP date). Clamped to an hour."""
+    raw = str(headers.get("retry-after") or "").strip()
+    if not raw:
+        return default
+    try:
+        return max(1.0, min(float(raw), 3600.0))
+    except ValueError:
+        pass
+    try:
+        when = parsedate_to_datetime(raw)
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=__import__("datetime").timezone.utc)
+        left = when.timestamp() - time.time()
+        return max(1.0, min(left, 3600.0))
+    except (TypeError, ValueError):
+        return default
 
 
 @dataclass
