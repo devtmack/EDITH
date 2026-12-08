@@ -32,7 +32,6 @@ Keep the shape of each line exactly: `- D<n> — <title> — <state> — <who> �
 
 ## CLAIMED
 
-- F1–F4 review fixes (PR #18) — CLAIMED — Claude — 2026-12-08T19:50Z — claude/project-thread-w5gsow
 
 ## DONE — awaiting lead review
 
