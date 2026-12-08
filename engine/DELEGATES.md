@@ -24,10 +24,15 @@ Maigret lists mirrors and monitoring front-ends as their own sites (`nitter.net`
 domain → canonical platform (or "standalone") for the top ~100 ranked sites, one line of
 justification each. Research only.
 
-### E1 / E2 / E3 — email registration checks, 20 each · ~2h each · code
+### E1 / E2 / E3 — email registration checks, 10 each · ~1h each · code
 
-Add 20 verified rows to `CATALOG` in `engine/src/edith_engine/sources/email_checks.py`.
+Add 10 verified rows to `CATALOG` in `engine/src/edith_engine/sources/email_checks.py`.
 E1 takes sites A–F, E2 G–O, E3 P–Z; claim only your slice so two agents cannot collide.
+
+Probe with `python engine/scripts/probe_check.py --url '<endpoint with {email}>'`: it calls
+the endpoint with a random unregistered address and prints the answer, so the marker you
+see becomes `absent_if`. Confirm `exists_if` with an address you know is registered there.
+The existing rows for X/Twitter and Chess.com show the shape.
 
 A row is data, not code:
 
@@ -52,7 +57,7 @@ Rules, because a wrong row is worse than no row:
   those can mail the account owner.
 - Prefer JSON APIs over HTML; if you must match HTML, use a marker unique to the profile,
   never a generic word like "email" or "sign in".
-- 20 rows per PR. Tests are not needed for rows (the framework is tested), but run the suite.
+- 10 rows per PR. Tests are not needed for rows (the framework is tested), but run the suite.
 
 ## Conventions, in one screen
 
