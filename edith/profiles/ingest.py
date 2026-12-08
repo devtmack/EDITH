@@ -5,7 +5,9 @@ lead until you mark it. Anything already marked on the profile keeps its mark, s
 "no" stays a "no" when the same thing turns up again.
 
 Search links and username guesses (leads) are not saved. Photo geolocation results
-are not saved here either.
+are not saved here either. Profile pictures, work, bios and dated activity from the
+accounts found are saved as facts ("picture", "work", "bio", "activity"); the
+person's card takes its picture from the "picture" facts.
 """
 
 from __future__ import annotations
@@ -77,7 +79,8 @@ def ingest_case(store: ProfileStore, db: Database, case_id: int, profile_id: str
                 store.add_fact(profile_id, f"registered_with_{case['kind']}", domain, src)
                 report.facts += 1
 
-            for key, kind in (("usernames", "username"), ("emails", "email"), ("names", "name"), ("links", "url")):
+            for key, kind in (("usernames", "username"), ("emails", "email"), ("phones", "phone"), ("names", "name"),
+                              ("links", "url")):
                 for v in data.get(key) or []:
                     iid = _add(store, report, profile_id, kind, str(v), src)
                     if iid and iid != root:
@@ -88,7 +91,23 @@ def ingest_case(store: ProfileStore, db: Database, case_id: int, profile_id: str
                 if loc:
                     store.add_fact(profile_id, "location", loc, src)
                     report.facts += 1
+            report.facts += _add_profile_details(store, profile_id, data, src)
     return report
+
+
+def _add_profile_details(store: ProfileStore, profile_id: str, data: dict, src: Source) -> int:
+    """Pictures, work, bio and dated activity from a profile (see edith.enrich), as facts."""
+    facts: list[tuple[str, str]] = []
+    facts += [("picture", str(u)) for u in data.get("avatars") or [] if str(u).startswith(("https://", "http://"))]
+    facts += [("work", str(w).strip()) for w in data.get("work") or [] if str(w).strip()]
+    if str(data.get("bio") or "").strip():
+        facts.append(("bio", str(data["bio"]).strip()[:1000]))
+    for e in data.get("events") or []:
+        if isinstance(e, dict) and e.get("date") and e.get("what"):
+            facts.append(("activity", f"{e['date']} {e['what']}"))
+    for attribute, value in facts:
+        store.add_fact(profile_id, attribute, value, src)
+    return len(facts)
 
 
 def _add(store: ProfileStore, report: IngestReport, profile_id: str, kind: str, value: str,

@@ -42,8 +42,9 @@ class Settings:
     cookie_secure: bool = False
     workers: int = 2
     proxy: str | None = None
-    maigret_top_sites: int = 500
+    maigret_top_sites: int = 1000
     maigret_timeout: int = 10
+    maigret_enrich: bool = True
     holehe_password_recovery: bool = False
     holehe_timeout: int = 10
     hibp_api_key: str | None = None
@@ -69,8 +70,9 @@ class Settings:
             cookie_secure=_bool(e("EDITH_COOKIE_SECURE")),
             workers=max(1, _int(e("EDITH_WORKERS"), 2)),
             proxy=e("EDITH_PROXY") or None,
-            maigret_top_sites=max(1, _int(e("EDITH_MAIGRET_TOP_SITES"), 500)),
+            maigret_top_sites=max(1, _int(e("EDITH_MAIGRET_TOP_SITES"), 1000)),
             maigret_timeout=max(1, _int(e("EDITH_MAIGRET_TIMEOUT"), 10)),
+            maigret_enrich=_bool(e("EDITH_MAIGRET_ENRICH"), default=True),
             holehe_password_recovery=_bool(e("EDITH_HOLEHE_PASSWORD_RECOVERY")),
             holehe_timeout=max(1, _int(e("EDITH_HOLEHE_TIMEOUT"), 10)),
             hibp_api_key=e("HIBP_API_KEY") or None,

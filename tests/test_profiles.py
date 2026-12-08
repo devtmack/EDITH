@@ -258,7 +258,9 @@ def test_ingest_case_and_read_back(store):
     db.add_findings(cid, job, "maigret", [
         Finding(site="GitHub", url="https://github.com/johndoe123", confidence="high",
                 data={"domain": "github.com", "names": ["John Doe"], "usernames": ["jdoe_alt"],
-                      "links": ["https://johndoe.example"], "locations": ["Norfolk, VA"]}),
+                      "links": ["https://johndoe.example"], "locations": ["Norfolk, VA"],
+                      "phones": ["+1 757 555 0100"], "avatars": ["https://avatars.example/jd.png"],
+                      "work": ["Acme"], "bio": "Hi.", "events": [{"date": "2015-06-01", "what": "Account created"}]}),
         Finding(site="Google", url="https://google.com/search?q=x", confidence="low", data={"lead": True}),
     ])
     ecid = db.create_case("email", "jd@example.com", parent_id=cid)
@@ -280,6 +282,9 @@ def test_ingest_case_and_read_back(store):
     assert not any("google" in v for _, v in vals)  # leads skipped
     facts = {(f.attribute, f.value) for f in p.facts}
     assert {("location", "Norfolk, VA"), ("breach", "Adobe"), ("registered_with_email", "spotify.com")} <= facts
+    assert {("picture", "https://avatars.example/jd.png"), ("work", "Acme"), ("bio", "Hi."),
+            ("activity", "2015-06-01 Account created")} <= facts
+    assert any(k == "phone" for k, _ in vals)
     assert all(pi.confirm == "unset" for pi in p.identifiers)
 
     # mark something wrong, ingest again: the mark holds

@@ -177,6 +177,18 @@ a.tag:hover{text-decoration:none;background:rgba(143,153,168,.3)}
 .empty .i{width:40px;height:40px;color:var(--g1)}
 .empty h3{font-size:16px;color:var(--text)}
 .empty p{margin:0}
+/* profile pictures (served by the engine) and the activity timeline */
+.site{display:inline-flex;align-items:center;gap:8px;max-width:100%;min-width:140px}
+.thumb{width:24px;height:24px;border-radius:50%;object-fit:cover;flex:none;background:var(--dg4)}
+.bio{color:var(--g5);margin-top:3px;display:-webkit-box;-webkit-line-clamp:3;line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.pics{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:12px;padding:0 15px 15px}
+.pic{margin:0;min-width:0}
+.pic img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:var(--r);background:var(--dg4);display:block;box-shadow:var(--sh0)}
+.pic a:hover img{box-shadow:0 0 0 2px var(--blue4)}
+.pic figcaption{font-size:12px;color:var(--muted);margin-top:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tl td.date{white-space:nowrap;font-family:var(--mono);font-size:13px;color:var(--g5)}
+.tl tr.ystart td{box-shadow:inset 0 1px 0 var(--div-w)}
+.ipic{width:120px;height:120px;object-fit:cover;border-radius:var(--r);display:block;margin:12px 15px 0;background:var(--dg4);box-shadow:var(--sh0)}
 .photo img{max-width:100%;max-height:70vh;display:block;margin:15px auto 0}
 
 /* inspector */
