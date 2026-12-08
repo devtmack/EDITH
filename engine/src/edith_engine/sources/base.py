@@ -187,7 +187,8 @@ class SourceContext:
     def semaphore(self) -> asyncio.Semaphore:
         return self._in_flight
 
-    async def fetch(self, url: str, **kw: object):
+    async def fetch(self, url: str, *, method: str = "GET", json: object | None = None,
+                    data: object | None = None, **kw: object):
         """A rate-limited, budgeted, SSRF-pinned GET, retried on transient statuses.
 
         Retrying lives here rather than in each source so that "429 is not an answer"
@@ -199,7 +200,9 @@ class SourceContext:
             if self.budget is not None:
                 await self.budget.charge()
             async with self._in_flight:
-                response = await self.http.get(url, **kw)  # type: ignore[arg-type]
+                response = await self.http.request(  # type: ignore[arg-type]
+                    method, url, json=json, data=data, **kw
+                )
             if response.status_code not in RETRY_STATUS or attempt >= self.meta.retries:
                 return response
             delay = retry_after_seconds(

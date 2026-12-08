@@ -18,6 +18,7 @@ from .seeds import detect
 from .runner import RunConfig, Runner
 from .sources.github import GitHubEmailSource, GitHubUsernameSource
 from .sources.github_name import GitHubNameSource
+from .sources.email_checks import EmailChecksSource
 from .sources.holehe import HoleheSource
 from .sources.leads import EmailLeadsSource, NameLeadsSource
 from .sources.maigret import MaigretSource
@@ -67,6 +68,7 @@ def default_sources():
         NameLeadsSource(),
         EmailLeadsSource(),
         HoleheSource(),
+        EmailChecksSource(),
         MaigretSource(),
     ]
 

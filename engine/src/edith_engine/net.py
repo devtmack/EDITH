@@ -156,7 +156,19 @@ class SafeClient:
             await self._transport.aclose()
 
     async def get(self, url: str, *, max_bytes: int = MAX_BYTES, headers: dict[str, str] | None = None) -> httpx.Response:
-        async with self._http().stream("GET", url, headers=headers) as response:
+        return await self.request("GET", url, max_bytes=max_bytes, headers=headers)
+
+    async def request(
+        self,
+        method: str,
+        url: str,
+        *,
+        max_bytes: int = MAX_BYTES,
+        headers: dict[str, str] | None = None,
+        json: object | None = None,
+        data: object | None = None,
+    ) -> httpx.Response:
+        async with self._http().stream(method, url, headers=headers, json=json, data=data) as response:
             chunks: list[bytes] = []
             total = 0
             async for chunk in response.aiter_bytes():

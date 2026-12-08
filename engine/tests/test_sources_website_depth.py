@@ -172,6 +172,9 @@ class LandingClient:
         self.requests: list[str] = []
 
     async def get(self, url: str, **kw):
+        return await self.request("GET", url, **kw)
+
+    async def request(self, method: str, url: str, **kw):
         self.requests.append(url)
         if url not in self.pages:
             return httpx.Response(404, request=httpx.Request("GET", url))
