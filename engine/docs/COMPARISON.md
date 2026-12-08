@@ -90,7 +90,7 @@ which is 11,071 entries and 2,012 ranked.
 |---|---|---|
 | Endpoints | 1,098 | **2,012** ranked (11,071 catalog) |
 | Scoring | none stated; cards + manual comparison | per-claim basis, match strength, numeric score |
-| Streaming | yes (SSE while checks land) | **no** — background run + poll |
+| Streaming | yes (SSE while checks land) | **yes** — `GET /api/runs/{id}/events` streams state until the run finishes |
 | Deep search | handle feedback to a depth | budgeted BFS with cycle detection and human anchors |
 | Breach data | third-party providers | metadata only (HIBP/XON) |
 | Honesty | "a research lead, not proof of identity" | same, enforced in the score |

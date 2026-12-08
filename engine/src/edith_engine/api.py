@@ -9,11 +9,13 @@ from __future__ import annotations
 
 import asyncio
 import hmac
+import json
 import os
 import uuid
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import StreamingResponse
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
@@ -153,6 +155,36 @@ def create_app(store: Store, sources: list[Source], *, http=None, region: str = 
     @app.get("/api/runs")
     def list_runs(limit: int = 50) -> dict[str, object]:
         return {"runs": store.list_runs(limit)}
+
+    @app.get("/api/runs/{run_id}/events")
+    def run_events(run_id: str) -> StreamingResponse:
+        """Server-sent events: the run's state as it changes, so a UI need not poll.
+
+        The stream ends when the run leaves 'running'. It reads the run row rather than
+        hooking the runner, which keeps one source of truth for progress.
+        """
+        if not store.get_run(run_id):
+            raise HTTPException(404, "no such run")
+
+        async def events():
+            while True:
+                run = store.get_run(run_id)
+                if run is None:
+                    yield "event: error\ndata: {}\n\n"
+                    return
+                yield "data: " + json.dumps(
+                    {"run_id": run_id, "status": run["status"], "report": run["report"]},
+                    default=str,
+                ) + "\n\n"
+                if run["status"] != "running":
+                    return
+                await asyncio.sleep(0.5)
+
+        return StreamingResponse(
+            events(),
+            media_type="text/event-stream",
+            headers={"cache-control": "no-store", "x-accel-buffering": "no"},
+        )
 
     @app.get("/api/runs/{run_id}")
     def get_run(run_id: str) -> dict[str, object]:
