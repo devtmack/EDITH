@@ -2,10 +2,16 @@
 
 The canvas writes `review_state` on the node itself (PUT /api/sketches/{id}/nodes/edit
 with {"nodeProperties": {"review_state": "yes"}}); that is what the UI reads, and it
-survives re-enrichment. This adds the engine side: every claim id the node came from
-(`source_claim_ids`) is confirmed with the same state, and the engine's recomputed
-score and label are written back onto the node. Best effort: if the engine is down
-the mark on the canvas still stands, and the failure is logged on the sketch.
+survives re-enrichment. This adds the engine side: the node's `primary_claim_id`
+(the best-scored claim, the one behind its confidence) is confirmed with the same
+state, and the engine's recomputed score and label are written back onto the node.
+
+Only that one claim. A node can be the target of several claims from different
+subjects (an account found by both an email and a username search); one "no" must
+not rule out the others. `source_claim_ids` stays on the node as provenance.
+
+Best effort: if the engine is down the mark on the canvas still stands, and the
+failure is logged on the sketch.
 """
 
 from typing import Any, Callable, Dict, List, Optional
@@ -34,6 +40,22 @@ def review_state_in(updates: Any) -> Optional[str]:
     return state
 
 
+def _prop(props: Any, name: str) -> Any:
+    v = getattr(props, name, None)
+    if v is None and isinstance(props, dict):
+        v = props.get(name)
+    return v
+
+
+def primary_claim(props: Any) -> Optional[str]:
+    """The claim a mark goes to: primary_claim_id, or the only claim if there's one."""
+    cid = _prop(props, "primary_claim_id")
+    if cid:
+        return str(cid)
+    ids = _prop(props, "source_claim_ids") or []
+    return str(ids[0]) if len(ids) == 1 else None
+
+
 def sync_review(
     sketch_id: str,
     node_id: str,
@@ -41,7 +63,7 @@ def sync_review(
     graph_service: Any = None,
     confirm: Callable[[str, str], Dict[str, Any]] = _client.confirm_sync,
 ) -> List[Dict[str, Any]]:
-    """Confirm the node's engine claims with `state`; write the new score back."""
+    """Confirm the node's primary engine claim with `state`; write the new score back."""
     if graph_service is None:
         from flowsint_core.core.graph import create_graph_service
 
@@ -49,31 +71,31 @@ def sync_review(
     nodes = graph_service.get_nodes_by_ids([node_id])
     if not nodes:
         return []
-    props = nodes[0].nodeProperties
-    claim_ids = getattr(props, "source_claim_ids", None)
-    if claim_ids is None and isinstance(props, dict):
-        claim_ids = props.get("source_claim_ids")
-    results = []
-    for cid in claim_ids or []:
-        try:
-            results.append(confirm(str(cid), state))
-        except Exception as exc:
-            _logger.Logger.warn(
-                sketch_id,
-                {
-                    "message": f"EDITH engine didn't take the mark on claim {cid}: {type(exc).__name__}"
-                },
-            )
-    scored = [r for r in results if isinstance(r.get("score"), (int, float))]
-    if scored:
-        best = max(scored, key=lambda r: r["score"])
+    cid = primary_claim(nodes[0].nodeProperties)
+    if not cid:
+        _logger.Logger.warn(
+            sketch_id,
+            {"message": "Mark saved on the canvas; no engine claim to send it to"},
+        )
+        return []
+    try:
+        result = confirm(cid, state)
+    except Exception as exc:
+        _logger.Logger.warn(
+            sketch_id,
+            {
+                "message": f"EDITH engine didn't take the mark on claim {cid}: {type(exc).__name__}"
+            },
+        )
+        return []
+    if isinstance(result.get("score"), (int, float)):
         graph_service.update_node(
             element_id=node_id,
             updates={
                 "nodeProperties": {
-                    "confidence": float(best["score"]),
-                    "confidence_label": best.get("label"),
+                    "confidence": float(result["score"]),
+                    "confidence_label": result.get("label"),
                 }
             },
         )
-    return results
+    return [result]

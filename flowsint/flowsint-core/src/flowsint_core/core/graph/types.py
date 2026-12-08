@@ -28,6 +28,9 @@ class GraphNode(BaseModel):
 
     id: Optional[str]
     nodeLabel: str
+    # EDITH patch: the key the graph merges on. nodeLabel is only what the canvas
+    # draws; None means "same as nodeLabel" (every upstream type).
+    nodeKey: Optional[str] = None
     nodeType: str
     nodeSize: Optional[int] = None
     nodeColor: Optional[str] = None

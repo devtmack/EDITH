@@ -5,6 +5,7 @@ This module provides utilities for serializing complex Python objects
 into Neo4j-compatible primitive types, following the Single Responsibility Principle.
 """
 
+import logging
 from typing import Any, Callable, Dict, List, Optional, Type, Union
 
 from pydantic import BaseModel, ValidationError
@@ -16,6 +17,13 @@ from .types import GraphEdge, GraphNode, NodeMetadata
 
 # Callable that resolves a type name to a FlowsintType subclass (or None).
 TypeResolver = Callable[[str], Optional[Type[FlowsintType]]]
+
+log = logging.getLogger(__name__)
+
+
+def node_key(obj: Any) -> Optional[str]:
+    """EDITH patch: the merge key of a node or entity, nodeKey or else nodeLabel."""
+    return getattr(obj, "nodeKey", None) or getattr(obj, "nodeLabel", None)
 
 
 class GraphSerializer:
@@ -83,10 +91,20 @@ class GraphSerializer:
             }
             try:
                 return DetectedType(**cleaned_props)
-            except ValidationError:
+            except ValidationError as e2:
                 # EDITH patch: a node missing a required field (a free-text
                 # Location with no city or ZIP, say) is shown as stored rather
-                # than failing the whole sketch.
+                # than failing the whole sketch. Logged so schema drift is seen.
+                log.warning(
+                    "%s node doesn't fit its type (%s); shown as stored",
+                    nodeType,
+                    ", ".join(
+                        sorted(
+                            {str(err["loc"][0]) for err in e2.errors() if err["loc"]}
+                        )
+                    )
+                    or "unknown field",
+                )
                 return DetectedType.model_construct(**properties)
 
     @staticmethod
@@ -113,6 +131,7 @@ class GraphSerializer:
             "nodeType", node_dict.get("type", "")
         )  # legacy support type
         nodeLabel = str(node_dict.get("nodeLabel", node_dict.get("label", "")))
+        nodeKey = node_dict.get("nodeKey")  # EDITH patch
         node_properties = node_dict.get("nodeProperties", {})
         node_metadata = node_dict.get("nodeMetadata", {})
 
@@ -126,6 +145,7 @@ class GraphSerializer:
         return GraphNode(
             id=node_id,
             nodeLabel=nodeLabel,
+            nodeKey=str(nodeKey) if nodeKey else None,
             nodeType=node_type,
             nodeColor=node_dict.get("nodeColor"),
             nodeSize=node_dict.get("nodeSize"),
@@ -154,6 +174,7 @@ class GraphSerializer:
             nodeFlag=None,
             nodeShape=node_shape,
             nodeLabel=node_label or "",
+            nodeKey=node_key(entity) or "",  # EDITH patch
             nodeType=node_type,
             nodeProperties=entity,
             nodeMetadata=NodeMetadata(),
@@ -180,6 +201,8 @@ class GraphSerializer:
             if isinstance(node_properties, BaseModel)
             else node_properties
         )
+        # EDITH patch: always store the merge key, defaulting to the label.
+        neo4j_dict["nodeKey"] = node_key(node) or ""
         neo4j_dict_flatten = flatten(neo4j_dict, remove_empty=False)
         neo4j_dict_flatten.pop(
             "nodeProperties.nodeLabel", None
@@ -202,10 +225,11 @@ class GraphSerializer:
         to_obj: Union[FlowsintType, GraphNode],
         label: str,
     ) -> Dict[str, Any]:
-        """Build a Neo4j relationship dict for matching nodes by type and label.
+        """Build a Neo4j relationship dict for matching nodes by type and key.
 
         Creates a relationship descriptor that identifies source and target nodes
-        by their nodeType and nodeLabel, allowing relationship creation without IDs.
+        by their nodeType and nodeKey (EDITH patch: nodeKey, or nodeLabel when a type
+        sets none), allowing relationship creation without IDs.
         """
         from_type = (
             from_obj.__class__.__name__.lower()
@@ -219,9 +243,9 @@ class GraphSerializer:
         )
         return {
             "from_type": from_type,
-            "from_label": from_obj.nodeLabel,
+            "from_label": node_key(from_obj),
             "to_type": to_type,
-            "to_label": to_obj.nodeLabel,
+            "to_label": node_key(to_obj),
             "rel_label": label,
         }
 

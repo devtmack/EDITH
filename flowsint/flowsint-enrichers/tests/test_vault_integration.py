@@ -11,6 +11,7 @@ from flowsint_enrichers.domain.to_history import DomainToHistoryEnricher
 from flowsint_enrichers.email.to_domains import EmailToDomainsEnricher
 from flowsint_enrichers.email.to_leaks import EmailToBreachesEnricher
 from flowsint_enrichers.individual.to_domains import IndividualToDomainsEnricher
+from tests.net import requires_dns  # EDITH patch
 
 
 @pytest.fixture
@@ -100,6 +101,7 @@ class TestWhoxyEnrichersVaultIntegration:
 class TestEtherscanEnrichersVaultIntegration:
     """Tests for Etherscan enrichers vault integration."""
 
+    @requires_dns("api.etherscan.io")  # EDITH patch
     @pytest.mark.asyncio
     async def test_wallet_to_nfts_gets_api_key_from_vault(self, mock_vault, sketch_id):
         """Test that wallet_to_nfts retrieves ETHERSCAN_API_KEY from vault."""
@@ -120,6 +122,7 @@ class TestEtherscanEnrichersVaultIntegration:
         # Verify the key is accessible via get_secret
         assert enricher.get_secret("ETHERSCAN_API_KEY") == api_key
 
+    @requires_dns("api.etherscan.io")  # EDITH patch
     @pytest.mark.asyncio
     async def test_wallet_to_transactions_gets_api_key_from_vault(
         self, mock_vault, sketch_id
@@ -146,6 +149,7 @@ class TestEtherscanEnrichersVaultIntegration:
 class TestHIBPEnrichersVaultIntegration:
     """Tests for HIBP enrichers vault integration."""
 
+    @requires_dns("haveibeenpwned.com")  # EDITH patch
     @pytest.mark.asyncio
     async def test_email_to_breaches_gets_api_key_from_vault(
         self, mock_vault, sketch_id

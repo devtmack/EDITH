@@ -12,6 +12,7 @@ class EdithPhoneEnricher(EdithEngineEnricher):
     OutputType = PersonAccount
     seed_kind = "phone"
     seed_field = "number"
+    category_name = "phones"
 
     @classmethod
     def name(cls) -> str:

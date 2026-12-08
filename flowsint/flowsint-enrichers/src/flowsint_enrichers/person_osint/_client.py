@@ -10,6 +10,7 @@ import os
 import httpx
 
 DEFAULT_URL = "http://127.0.0.1:8100"
+RUN_TIMEOUT_CAP = 120.0  # seconds
 
 
 def base_url() -> str:
@@ -18,8 +19,10 @@ def base_url() -> str:
 
 async def run(query: str, kind: str, *, depth: int = 1, budget: int = 200) -> dict:
     """POST /api/runs. depth 1 is one hop and returns in seconds."""
+    # Capped: a hung engine must not hold a Celery worker for minutes; the engine's
+    # own budget is what ends a long run.
     async with httpx.AsyncClient(
-        base_url=base_url(), timeout=httpx.Timeout(90.0 * max(1, depth))
+        base_url=base_url(), timeout=httpx.Timeout(min(RUN_TIMEOUT_CAP, 60.0 * depth))
     ) as client:
         r = await client.post(
             "/api/runs",

@@ -33,6 +33,7 @@ def test_serializer():
     expected = {
         "id": "id",
         "nodeLabel": "nodeLabel",
+        "nodeKey": "nodeLabel",  # EDITH patch: the key defaults to the label
         "nodeType": "domain",
         "nodeColor": "nodeColor",
         "nodeFlag": "blue",
@@ -361,3 +362,49 @@ class TestGraphDictToGraphNodeErrors:
         node_dict = {"id": "123"}
         with pytest.raises(Exception, match="Could not find node data"):
             GraphSerializer.neo4j_dict_to_graph_node(node_dict)
+
+
+def test_node_key_carried_for_types_that_set_one():
+    # EDITH patch: identity (nodeKey) and display (nodeLabel) travel separately
+    from flowsint_types import PersonAccount
+
+    acct = PersonAccount(
+        platform="github.com", username="torvalds", display_name="Linus Torvalds"
+    )
+    d = GraphSerializer.flowsint_type_to_neo4j_dict(acct)
+    assert d["nodeKey"] == "github.com:torvalds"
+    assert d["nodeLabel"] == "Linus Torvalds"
+    other = PersonAccount(platform="github.com", username="other")
+    rel = GraphSerializer.graph_edge_to_neo4j_dict(acct, other, "KNOWS")
+    assert (rel["from_label"], rel["to_label"]) == (
+        "github.com:torvalds",
+        "github.com:other",
+    )
+    d2 = GraphSerializer.flowsint_type_to_neo4j_dict(Domain(domain="a.com"))
+    assert d2["nodeKey"] == d2["nodeLabel"] == "a.com"
+
+
+def test_deserialized_node_returns_its_key():
+    node = GraphSerializer.neo4j_dict_to_graph_node(
+        {
+            "id": "1",
+            "data": {
+                "nodeLabel": "Linus Torvalds",
+                "nodeKey": "github.com:torvalds",
+                "nodeType": "personaccount",
+                "nodeProperties.platform": "github.com",
+                "nodeProperties.username.value": "torvalds",
+                "nodeProperties.pretty_name": "Linus Torvalds",
+            },
+        }
+    )
+    assert node.nodeKey == "github.com:torvalds"
+    assert node.nodeLabel == "Linus Torvalds"
+
+
+def test_node_that_does_not_fit_its_type_is_logged(caplog):
+    # EDITH patch: shown as stored, but the schema drift is logged
+    with caplog.at_level("WARNING"):
+        node = GraphSerializer.parse_flowsint_type({"zip": "x"}, "location")
+    assert node is not None
+    assert any("doesn't fit its type" in r.getMessage() for r in caplog.records)

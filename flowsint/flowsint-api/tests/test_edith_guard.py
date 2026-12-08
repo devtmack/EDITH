@@ -122,6 +122,22 @@ def test_login_throttle_locks_after_five_failures_and_resets_on_success():
     assert c.post("/api/auth/token?ok=true").status_code == 200
 
 
+def test_login_throttle_is_per_address_with_a_global_fallback():
+    t = LoginThrottle(limit=5, window=300, global_limit=12)
+    c = make_app(throttle=t)
+    bad = {"cf-connecting-ip": "203.0.113.9"}
+    owner = {"cf-connecting-ip": "198.51.100.7"}
+    for _ in range(5):
+        assert c.post("/api/auth/token", headers=bad).status_code == 400
+    assert c.post("/api/auth/token?ok=true", headers=bad).status_code == 429
+    # someone else's failures don't lock the owner out
+    assert c.post("/api/auth/token?ok=true", headers=owner).status_code == 200
+    # rotating addresses hits the global backstop
+    for i in range(7):
+        c.post("/api/auth/token", headers={"cf-connecting-ip": f"192.0.2.{i}"})
+    assert c.post("/api/auth/token?ok=true", headers=owner).status_code == 429
+
+
 def test_docs_hidden_and_headers_set():
     c = make_app()
     for path in ("/docs", "/redoc", "/openapi.json"):

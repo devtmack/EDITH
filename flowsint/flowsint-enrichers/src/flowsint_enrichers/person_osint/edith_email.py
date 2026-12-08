@@ -12,6 +12,7 @@ class EdithEmailEnricher(EdithEngineEnricher):
     OutputType = PersonAccount
     seed_kind = "email"
     seed_field = "email"
+    category_name = "Email"
 
     @classmethod
     def name(cls) -> str:

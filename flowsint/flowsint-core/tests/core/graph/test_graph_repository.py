@@ -121,10 +121,34 @@ class TestBuildNodeQuery:
 
         assert "MERGE" in query
         assert params["node_type"] == "domain"
-        assert params["node_label"] == "example.com"
+        # EDITH patch: merges on nodeKey, which defaults to the label
+        assert "nodeKey: $node_key" in query and "nodeLabel:" not in query
+        assert params["node_key"] == "example.com"
         assert params["sketch_id"] == "sketch-1"
-        assert params["props"] == node_obj
+        assert params["props"] == {**node_obj, "nodeKey": "example.com"}
         assert "created_at" in params
+
+    def test_build_node_query_merges_on_node_key_not_label(self):
+        # EDITH patch: a node whose display label changed is still the same node
+        repo = Neo4jGraphRepository(neo4j_connection=MagicMock())
+        _, a = repo._build_node_query(
+            {
+                "nodeLabel": "Linus",
+                "nodeKey": "github.com:torvalds",
+                "nodeType": "personaccount",
+            },
+            sketch_id="s",
+        )
+        _, b = repo._build_node_query(
+            {
+                "nodeLabel": "Linus Torvalds",
+                "nodeKey": "github.com:torvalds",
+                "nodeType": "personaccount",
+            },
+            sketch_id="s",
+        )
+        assert a["node_key"] == b["node_key"] == "github.com:torvalds"
+        assert b["props"]["nodeLabel"] == "Linus Torvalds"
 
 
 class TestBuildRelationshipQuery:
@@ -150,6 +174,9 @@ class TestBuildRelationshipQuery:
         assert params["from_label"] == "source.com"
         assert params["to_label"] == "1.1.1.1"
         assert params["sketch_id"] == "sketch-1"
+        # EDITH patch: ends are matched on their key, the label standing in when unset
+        assert "coalesce(from.nodeKey, from.nodeLabel) = $from_label" in query
+        assert "coalesce(to.nodeKey, to.nodeLabel) = $to_label" in query
 
 
 class TestBatchOperations:

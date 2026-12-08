@@ -4,6 +4,7 @@ from flowsint_enrichers import ENRICHER_REGISTRY
 from flowsint_enrichers.website.to_technologies import TechDetectEnricher
 from flowsint_types.technology import Technology
 from flowsint_types.website import Website
+from tests.net import requires_dns  # EDITH patch
 
 
 # ---------------------------------------------------------------------------
@@ -76,6 +77,7 @@ class _FakeHttpx:
         return self._by_url.get(target, [])
 
 
+@requires_dns("example.com")  # EDITH patch
 @pytest.mark.asyncio
 async def test_scan_extracts_and_dedupes_technologies(monkeypatch):
     fake = _FakeHttpx(

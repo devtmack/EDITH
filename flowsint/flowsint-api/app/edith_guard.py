@@ -9,8 +9,9 @@ code to one line in app/main.py:
   a request that reached the API any other way is refused.
 - Registration is closed. The owner's account is made on the server with
   `python -m app.edith_owner`. EDITH_ALLOW_REGISTER=1 reopens it (never in production).
-- Login throttle: 5 wrong passwords in 300 seconds lock logins until the window
-  passes (the same rule EDITH's own login used).
+- Login throttle: 5 wrong passwords from one address in 300 seconds lock that
+  address out until the window passes (EDITH's own login rule); 25 from all addresses
+  together lock every login, so rotating addresses doesn't get around it.
 - Sign-ins last 12 hours, not Flowsint's 60.
 - The AI chat (/api/chats) is off: it sends sketch data to an outside model.
   EDITH_ALLOW_CHAT=1 turns it back on.
@@ -110,26 +111,57 @@ class AccessVerifier:
 
 
 class LoginThrottle:
-    """After `limit` failures inside `window` seconds, refuse logins until the window passes."""
+    """Login lockout, per client address with a global fallback.
 
-    def __init__(self, limit: int = 5, window: float = 300.0):
-        self.limit, self.window = limit, window
-        self._failures: list[float] = []
+    `limit` wrong passwords from one address inside `window` seconds lock logins from
+    that address until the window passes, so someone else's typing can't lock the
+    owner out. `global_limit` failures from all addresses together lock every login:
+    the backstop for an attacker who rotates addresses (or the forwarded-for header).
+    A successful login clears only its own address.
+    """
+
+    def __init__(self, limit: int = 5, window: float = 300.0, global_limit: int = 25):
+        self.limit, self.window, self.global_limit = limit, window, global_limit
+        self._failures: dict[str, list[float]] = {}
         self._lock = threading.Lock()
 
-    def locked(self) -> bool:
-        with self._lock:
-            now = time.monotonic()
-            self._failures = [t for t in self._failures if now - t < self.window]
-            return len(self._failures) >= self.limit
+    def _prune(self, now: float) -> None:
+        for ip in list(self._failures):
+            kept = [t for t in self._failures[ip] if now - t < self.window]
+            if kept:
+                self._failures[ip] = kept
+            else:
+                del self._failures[ip]
 
-    def fail(self) -> None:
+    def locked(self, ip: str = "") -> bool:
         with self._lock:
-            self._failures.append(time.monotonic())
+            self._prune(time.monotonic())
+            total = sum(len(v) for v in self._failures.values())
+            return (
+                len(self._failures.get(ip, ())) >= self.limit
+                or total >= self.global_limit
+            )
 
-    def reset(self) -> None:
+    def fail(self, ip: str = "") -> None:
         with self._lock:
-            self._failures.clear()
+            self._failures.setdefault(ip, []).append(time.monotonic())
+
+    def reset(self, ip: str | None = None) -> None:
+        """Clear one address's failures, or everything when ip is None."""
+        with self._lock:
+            if ip is None:
+                self._failures.clear()
+            else:
+                self._failures.pop(ip, None)
+
+
+def client_ip(request: Request) -> str:
+    """The caller's address: Cloudflare's CF-Connecting-IP behind the tunnel (the API
+    binds loopback, so cloudflared is the only way in), else the socket peer."""
+    forwarded = request.headers.get("cf-connecting-ip", "").strip()
+    if forwarded:
+        return forwarded[:64]
+    return request.client.host if request.client else ""
 
 
 def access_verifier() -> AccessVerifier | None:
@@ -180,14 +212,15 @@ def install(
                 "The AI chat is off in EDITH: it would send case data to an outside model.",
             )
         login = path == LOGIN_PATH and request.method == "POST"
-        if login and throttle.locked():
+        ip = client_ip(request) if login else ""
+        if login and throttle.locked(ip):
             return _deny(429, "Too many tries. Wait a few minutes.")
         response = await call_next(request)
         if login:
             if response.status_code == 200:
-                throttle.reset()
+                throttle.reset(ip)
             elif response.status_code in (400, 401, 422):
-                throttle.fail()
+                throttle.fail(ip)
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers.setdefault("Cache-Control", "no-store")

@@ -107,18 +107,22 @@ class Neo4jGraphRepository:
     ) -> Tuple[str, Dict[str, Any]]:
         node_label = node_obj.get("nodeLabel")
         node_type = node_obj.get("nodeType")
+        # EDITH patch: merge on nodeKey (identity), not nodeLabel (display). The
+        # fallback is computed here so $node_key is never null.
+        node_key = node_obj.get("nodeKey") or node_label
+        node_obj = {**node_obj, "nodeKey": node_key}
 
         # paramètres Neo4j
         params = {
             "props": node_obj,  # flat with keys containing "."
             "node_type": node_type,
-            "node_label": node_label,
+            "node_key": node_key,
             "sketch_id": sketch_id,
             "created_at": datetime.now(timezone.utc).isoformat(),
         }
 
         query = """
-        MERGE (n:$($node_type) { nodeLabel: $node_label, sketch_id: $sketch_id })
+        MERGE (n:$($node_type) { nodeKey: $node_key, sketch_id: $sketch_id })
         ON CREATE SET n.created_at = $created_at
         SET n += $props, n.sketch_id = $sketch_id
         SET n.deleted_at = null
@@ -137,6 +141,9 @@ class Neo4jGraphRepository:
         to_type = rel_obj["to_type"]
         to_label = rel_obj["to_label"]
         rel_label = rel_obj["rel_label"]
+        # EDITH patch: from_label / to_label carry each end's nodeKey (see
+        # GraphSerializer.graph_edge_to_neo4j_dict). A node stored before nodeKey
+        # existed, or made by a merge, has none, so its label stands in.
 
         params = {
             "from_type": from_type,
@@ -149,10 +156,10 @@ class Neo4jGraphRepository:
         }
 
         query = """
-        MATCH (from:$($from_type) {nodeLabel: $from_label, sketch_id: $sketch_id})
-        WHERE from.deleted_at IS NULL
-        MATCH (to:$($to_type) {nodeLabel: $to_label, sketch_id: $sketch_id})
-        WHERE to.deleted_at IS NULL
+        MATCH (from:$($from_type) {sketch_id: $sketch_id})
+        WHERE coalesce(from.nodeKey, from.nodeLabel) = $from_label AND from.deleted_at IS NULL
+        MATCH (to:$($to_type) {sketch_id: $sketch_id})
+        WHERE coalesce(to.nodeKey, to.nodeLabel) = $to_label AND to.deleted_at IS NULL
         MERGE (from)-[r:$($rel_label) {sketch_id: $sketch_id}]->(to)
         SET r += $props, r.sketch_id = $sketch_id
         SET r.deleted_at = null

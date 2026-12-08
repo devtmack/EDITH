@@ -3,15 +3,19 @@
 The engine does the lookups, identity, confidence and recursion. This file only
 turns one run's `entities` and `edges` into Flowsint nodes and relationships:
 
-- Each engine entity becomes a typed node (table below) whose nodeLabel is a stable
-  key, so re-running never duplicates a node.
+- Each engine entity becomes a typed node whose nodeKey is a stable key built from
+  the engine's canonical `value` (so re-running never duplicates a node) and whose
+  label and human fields use the engine's `display` ("Linux Foundation", not
+  "linux foundation").
 - The entity that matches the searched value is the node you launched from; edges
   attach to it rather than to a copy.
 - Each entity link becomes a relationship typed `<PREDICATE>__<source>`, e.g.
   HAS_ACCOUNT__github_username, so the source is visible on the canvas.
 - A literal fact (an edge with `value`) becomes a property on its subject.
-- The best-scored edge into a node sets its confidence, label, source and URL; all
-  claim ids are kept in `source_claim_ids`. The owner's yes / no / maybe
+- The best-scored edge into a node sets its confidence, label, source and URL and
+  is its `primary_claim_id`, the one claim a mark on the canvas is sent to; every
+  claim id is kept in `source_claim_ids` for provenance. An account with a HAS_NAME
+  link gets that name as its display name. The owner's yes / no / maybe
   (`review_state`) is only written when the engine has one, so a mark made on the
   canvas is not cleared by re-running.
 - `incomplete` sources ("couldn't check", e.g. a 429) are logged as such, never as
@@ -93,12 +97,16 @@ def build_entity(ent: dict, extra: Dict[str, Any]) -> Optional[Any]:
         return PersonPhone(number=value, **base)
     if kind == "name":
         return PersonPerson(person_id=str(ent.get("id")), full_name=display, **base)
+    if kind == "person":  # e.g. made by POST /api/merge
+        return PersonPerson(person_id=str(ent.get("id")), full_name=display, **base)
+    # value is the engine's canonical key (lowercased, slugged); display keeps the
+    # casing people expect. The node key is still normalised from it.
     if kind == "location":
-        return PersonLocation(place=value, **base)
+        return PersonLocation(place=display, **base)
     if kind == "organization":
-        return PersonOrganization(name=value, **base)
+        return PersonOrganization(name=display, **base)
     if kind == "breach":
-        return PersonBreach(name=value, **base)
+        return PersonBreach(name=display, **base)
     if kind == "username":
         return Username(value=value, **base)
     if kind == "url" and value.startswith(("http://", "https://")):
@@ -111,11 +119,13 @@ def _matches(ent: dict, seed_kind: str, seed_value: str) -> bool:
         return False
     v = str(ent.get("value") or "").strip().lower()
     s = seed_value.strip().lower()
-    return (
-        v == s
-        or v.lstrip("@") == s.lstrip("@")
-        or re.sub(r"[^0-9+]", "", v) == re.sub(r"[^0-9+]", "", s) != ""
-    )
+    if v == s or v.lstrip("@") == s.lstrip("@"):
+        return True
+    if seed_kind == "phone":  # "+1 (415) 555-0100" and "+14155550100" are one number
+        digits = re.sub(r"[^0-9+]", "", s)
+        if digits:
+            return re.sub(r"[^0-9+]", "", v) == digits
+    return False
 
 
 def plan(
@@ -159,6 +169,8 @@ def plan(
                 p["source_claim_ids"].append(str(edge["id"]))
             score = edge.get("score")
             if isinstance(score, (int, float)) and score >= p.get("confidence", -1):
+                if edge.get("id"):
+                    p["primary_claim_id"] = str(edge["id"])
                 p.update(
                     confidence=float(score),
                     confidence_label=edge.get("label"),
@@ -177,6 +189,20 @@ def plan(
             if key in ("has_avatar", "avatar"):
                 key = "profile_picture_url"
             facts.setdefault(subj, {})[key] = edge["value"]
+    # An account's name lives in its own node; copy it onto the account so the
+    # canvas shows "Linus Torvalds", not a bare handle. The key stays platform:handle.
+    for subj, obj, label in links:
+        a, b = entities.get(subj) or {}, entities.get(obj) or {}
+        pair = None
+        if label.startswith("HAS_NAME") and a.get("kind") == "account":
+            pair = (subj, b)
+        elif label.startswith("HAS_ACCOUNT") and b.get("kind") == "account":
+            if a.get("kind") in ("name", "person"):
+                pair = (obj, a)
+        if pair and pair[1].get("kind") in ("name", "person"):
+            name = str(pair[1].get("display") or pair[1].get("value") or "").strip()
+            if name:
+                facts.setdefault(pair[0], {}).setdefault("display_name", name)
     return seed_id, prov, links, facts
 
 
@@ -185,6 +211,7 @@ class EdithEngineEnricher(Enricher):
 
     seed_kind = ""  # engine kind
     seed_field = ""  # field on the input type holding the value
+    category_name = ""  # the neighbouring upstream enrichers' category
 
     def __init__(self, sketch_id=None, scan_id=None, vault=None, params=None, **kwargs):
         super().__init__(
@@ -199,7 +226,7 @@ class EdithEngineEnricher(Enricher):
 
     @classmethod
     def category(cls) -> str:
-        return cls.InputType.__name__
+        return cls.category_name or cls.InputType.__name__
 
     @classmethod
     def key(cls) -> str:

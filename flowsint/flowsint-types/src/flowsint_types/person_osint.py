@@ -1,13 +1,15 @@
 """Entity types written by the EDITH engine enrichers (flowsint_enrichers/person_osint).
 
-Flowsint merges a node on (type, nodeLabel, sketch) (core/graph/repository.py,
-_build_node_query), not on the primary field. So every type here builds nodeLabel
-from a stable key (`platform:handle`, `email:address`, `person:<engine id>`, ...),
-never from a display name: renaming a person must not fork the node and orphan its
-edges. Display names go in `display_name`.
+Identity and display are kept apart. Flowsint (with EDITH's core patch) merges a
+node on (type, nodeKey, sketch): see core/graph/repository.py, _build_node_query.
+Every type here sets `nodeKey` to a stable key (`platform:handle`,
+`email:address`, `person:<engine id>`, ...), so a profile rename never forks the
+node and orphans its edges, and sets `nodeLabel`, what the canvas draws, to the
+human form ("Linus Torvalds", "Portland, OR").
 
 Each type carries the EDITH engine's provenance for the claim that produced it:
-`confidence` (0..1), `confidence_label` (confirmed | likely | possible | weak |
+`confidence` (0..1, the score of the best claim pointing at the node, not a
+measure of how true the node is), `confidence_label` (confirmed | likely | possible | weak |
 rejected), `review_state` (the owner's yes / no / maybe), the source module and URL,
 and the engine's ids so a mark made on the canvas can be sent back to the engine.
 """
@@ -32,11 +34,18 @@ def _norm(value: str) -> str:
 class _Provenance:
     """Fields every EDITH engine entity carries (mixed into each type below)."""
 
+    nodeKey: Optional[str] = Field(
+        None,
+        description="Stable key the graph merges this node on",
+        title="Key",
+    )
     engine_id: Optional[str] = Field(
         None, description="Entity id in the EDITH engine", title="Engine id"
     )
     confidence: Optional[float] = Field(
-        None, description="Engine score, 0 to 1", title="Confidence"
+        None,
+        description="Score of the best claim pointing at this node (0 to 1), not how true the node is",
+        title="Confidence",
     )
     confidence_label: Optional[str] = Field(
         None,
@@ -62,6 +71,11 @@ class _Provenance:
         None,
         description="Engine claim ids behind this node, for sending marks back",
         title="Claim ids",
+    )
+    primary_claim_id: Optional[str] = Field(
+        None,
+        description="The best-scored claim (the one behind confidence); your mark is sent to it alone",
+        title="Primary claim",
     )
 
 
@@ -92,8 +106,12 @@ class PersonAccount(_Provenance, SocialAccount):
             else (self.id or "unknown")
         )
         platform = (self.platform or "unknown").lower()
-        self.nodeLabel = f"{platform}:{handle}"
+        # Upstream SocialAccount.compute_label (which runs first) builds the label
+        # from display_name ("Tyler Mack (@devtmack)"); this override is what keeps
+        # the key stable. Do not remove it.
         self.display_name = self.pretty_name or self.display_name
+        self.nodeKey = f"{platform}:{handle}"
+        self.nodeLabel = self.pretty_name or handle
         return self
 
     @classmethod
@@ -114,7 +132,8 @@ class PersonEmail(_Provenance, FlowsintType):
 
     @model_validator(mode="after")
     def compute_label(self) -> Self:
-        self.nodeLabel = f"email:{self.email.strip().lower()}"
+        self.nodeKey = f"email:{self.email.strip().lower()}"
+        self.nodeLabel = self.email.strip()
         return self
 
     @classmethod
@@ -139,7 +158,8 @@ class PersonPhone(_Provenance, FlowsintType):
 
     @model_validator(mode="after")
     def compute_label(self) -> Self:
-        self.nodeLabel = f"phone:{re.sub(r'[^0-9+]', '', self.number)}"
+        self.nodeKey = f"phone:{re.sub(r'[^0-9+]', '', self.number)}"
+        self.nodeLabel = self.number.strip()
         return self
 
     @classmethod
@@ -161,7 +181,8 @@ class PersonPerson(_Provenance, FlowsintType):
 
     @model_validator(mode="after")
     def compute_label(self) -> Self:
-        self.nodeLabel = f"person:{self.person_id}"
+        self.nodeKey = f"person:{self.person_id}"
+        self.nodeLabel = self.full_name or self.person_id
         return self
 
     @classmethod
@@ -184,7 +205,8 @@ class PersonLocation(_Provenance, FlowsintType):
 
     @model_validator(mode="after")
     def compute_label(self) -> Self:
-        self.nodeLabel = f"place:{_norm(self.place)}"
+        self.nodeKey = f"place:{_norm(self.place)}"
+        self.nodeLabel = self.place.strip()
         return self
 
     @classmethod
@@ -205,7 +227,8 @@ class PersonOrganization(_Provenance, FlowsintType):
 
     @model_validator(mode="after")
     def compute_label(self) -> Self:
-        self.nodeLabel = f"org:{_norm(self.name)}"
+        self.nodeKey = f"org:{_norm(self.name)}"
+        self.nodeLabel = self.name.strip()
         return self
 
     @classmethod
@@ -229,7 +252,8 @@ class PersonBreach(_Provenance, FlowsintType):
 
     @model_validator(mode="after")
     def compute_label(self) -> Self:
-        self.nodeLabel = f"breach:{_norm(self.name)}"
+        self.nodeKey = f"breach:{_norm(self.name)}"
+        self.nodeLabel = self.name.strip()
         return self
 
     @classmethod

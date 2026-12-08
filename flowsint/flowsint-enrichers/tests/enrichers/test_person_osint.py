@@ -1,11 +1,12 @@
 """EDITH engine enrichers (flowsint_enrichers/person_osint). No network: the engine
 client is replaced by canned runs in the engine's documented shape, and the graph
-service by an in-memory one that merges on (type, nodeLabel) like Neo4j does."""
+service by an in-memory one that merges on (type, nodeKey) like Neo4j does."""
 
 import asyncio
 
 import pytest
 
+from flowsint_core.core.graph.serializer import node_key
 from flowsint_enrichers import ENRICHER_REGISTRY, load_all_enrichers
 from flowsint_enrichers.person_osint import _client, _engine
 from flowsint_types import Email, Individual, Phone, Username
@@ -14,8 +15,9 @@ load_all_enrichers()
 
 
 class FakeGraph:
-    """Nodes keyed by (type, nodeLabel) and relationships by (from, label, to): the same
-    merge rules as core/graph/repository.py, so a re-run that forks a node shows up."""
+    """Nodes keyed by (type, nodeKey) and relationships by (from, label, to): the same
+    merge rules as core/graph/repository.py, so a re-run that forks a node shows up.
+    nodeKey falls back to nodeLabel exactly as the serializer does (node_key)."""
 
     def __init__(self):
         self.nodes = {}
@@ -23,15 +25,15 @@ class FakeGraph:
         self.messages = []
 
     def create_node_from_flowsint_type(self, node_obj):
-        key = (type(node_obj).__name__.lower(), node_obj.nodeLabel)
+        key = (type(node_obj).__name__.lower(), node_key(node_obj))
         props = dict(self.nodes.get(key, {}))
         props.update(node_obj.model_dump(mode="json", exclude_unset=True))
         self.nodes[key] = props
 
     def create_relationship(self, from_obj, to_obj, rel_label="IS_RELATED_TO"):
-        a = (type(from_obj).__name__.lower(), from_obj.nodeLabel)
-        b = (type(to_obj).__name__.lower(), to_obj.nodeLabel)
-        assert a in self.nodes or from_obj.nodeLabel, (
+        a = (type(from_obj).__name__.lower(), node_key(from_obj))
+        b = (type(to_obj).__name__.lower(), node_key(to_obj))
+        assert a in self.nodes or node_key(from_obj), (
             "relationship from an unknown node"
         )
         self.rels.add((a, rel_label, b))
@@ -201,12 +203,13 @@ def test_username_launch_makes_keyed_accounts_and_typed_edges(monkeypatch):
     assert calls == [{"query": "torvalds", "kind": "username", "depth": 1}]
 
     account = graph.nodes[("personaccount", "github.com:torvalds")]
-    assert (
-        account["display_name"] == "Linus Torvalds"
-    )  # the name is shown, never the key
+    assert account["display_name"] == "Linus Torvalds"
+    assert account["nodeLabel"] == "Linus Torvalds"  # drawn: the name
+    assert account["nodeKey"] == "github.com:torvalds"  # merged on: the key
     assert account["confidence"] == 0.9 and account["confidence_label"] == "likely"
     assert account["source_module"] == "github_username"
     assert account["source_claim_ids"] == ["clm_1"]
+    assert account["primary_claim_id"] == "clm_1"
     assert (
         account["profile_picture_url"] == "https://avatars.example/u/1"
     )  # avatar is a property
@@ -252,6 +255,7 @@ def test_rerun_does_not_fork_nodes_or_clear_a_mark(monkeypatch):
     assert set(graph.rels) == before_rels
     account = graph.nodes[("personaccount", "github.com:torvalds")]
     assert account["display_name"] == "Linus B. Torvalds"
+    assert account["nodeLabel"] == "Linus B. Torvalds"
     assert account["review_state"] == "no"
 
 
@@ -518,21 +522,19 @@ class FakeNodes:
         return element_id
 
 
-def test_sync_review_confirms_every_claim_and_writes_the_new_score():
+def test_sync_review_confirms_only_the_primary_claim_and_writes_the_new_score():
     sent = []
 
     def confirm(cid, state):
         sent.append((cid, state))
-        return {
-            "claim_id": cid,
-            "status": state,
-            "score": 1.0 if cid == "clm_1" else 0.7,
-            "label": "confirmed",
-        }
+        return {"claim_id": cid, "status": state, "score": 1.0, "label": "confirmed"}
 
-    nodes = FakeNodes({"source_claim_ids": ["clm_1", "clm_9"]})
+    # found by two searches: a "yes" on this node must not confirm the other claim
+    nodes = FakeNodes(
+        {"source_claim_ids": ["clm_1", "clm_9"], "primary_claim_id": "clm_9"}
+    )
     _review.sync_review("s", "4:abc:1", "yes", graph_service=nodes, confirm=confirm)
-    assert sent == [("clm_1", "yes"), ("clm_9", "yes")]
+    assert sent == [("clm_9", "yes")]
     assert nodes.updates == [
         (
             "4:abc:1",
@@ -552,6 +554,26 @@ def test_sync_review_engine_down_keeps_the_canvas_mark():
     assert nodes.updates == []  # nothing overwritten
 
 
+def test_sync_review_without_a_primary_uses_a_lone_claim_but_never_guesses():
+    sent = []
+
+    def confirm(cid, state):
+        sent.append(cid)
+        return {"claim_id": cid, "status": state, "score": 0.0, "label": "rejected"}
+
+    _review.sync_review(
+        "s",
+        "n",
+        "no",
+        graph_service=FakeNodes({"source_claim_ids": ["clm_1"]}),
+        confirm=confirm,
+    )
+    assert sent == ["clm_1"]
+    two = FakeNodes({"source_claim_ids": ["clm_1", "clm_2"]})
+    assert _review.sync_review("s", "n", "no", graph_service=two, confirm=confirm) == []
+    assert sent == ["clm_1"] and two.updates == []
+
+
 def test_sync_review_node_without_engine_claims_is_left_alone():
     nodes = FakeNodes({})
     assert (
@@ -566,3 +588,169 @@ def test_sync_review_node_without_engine_claims_is_left_alone():
         )
         == []
     )
+
+
+# ---- the engine's own answer (tests/fixtures/engine_run_username.json) -------------
+
+import json  # noqa: E402
+from pathlib import Path  # noqa: E402
+
+FIXTURE = (
+    Path(__file__).resolve().parent.parent / "fixtures" / "engine_run_username.json"
+)
+
+
+def engine_run():
+    return json.loads(FIXTURE.read_text())
+
+
+def test_real_engine_run_plans_four_links_one_avatar_and_handle_level_confidence():
+    seed_id, prov, links, facts = _engine.plan(engine_run(), "username", "torvalds")
+    assert seed_id == "username_c7ee"
+    labels = {label.split("__")[0] for _, _, label in links}
+    assert len(links) == 4
+    assert {"HAS_ACCOUNT", "HAS_NAME", "WORKS_AT", "LOCATED_IN"} == labels
+    assert all(label.endswith("__github_username") for _, _, label in links)
+    account = prov["account_5a1c"]
+    # a handle match is a candidate, not the person's account
+    assert (account["confidence"], account["confidence_label"]) == (0.63, "possible")
+    assert account["primary_claim_id"] == "clm_1"
+    assert "review_state" not in account
+    for eid, p in prov.items():  # one claim per node in this run
+        assert p["source_claim_ids"] == [p["primary_claim_id"]], eid
+    avatars = [f for f in facts.values() if "profile_picture_url" in f]
+    assert len(avatars) == 1 and "profile_picture_url" in facts["account_5a1c"]
+    assert facts["account_5a1c"]["display_name"] == "Linus Torvalds"  # from HAS_NAME
+
+
+def test_real_engine_run_on_the_canvas(monkeypatch):
+    warned = []
+    monkeypatch.setattr(
+        _engine._logger.Logger,
+        "warn",
+        staticmethod(lambda sid, c: warned.append(c["message"])),
+    )
+    graph, _ = launch(
+        "edith_username", Username(value="torvalds"), engine_run(), monkeypatch
+    )
+    assert warned == [
+        "Couldn't check (not the same as not found): reddit_username: 403",
+        "Couldn't check (not the same as not found): npm_username: 401",
+    ]
+    account = graph.nodes[("personaccount", "github.com:torvalds")]
+    assert account["nodeLabel"] == "Linus Torvalds"  # the name, not a bare handle
+    assert account["confidence_label"] == "possible"
+    org = graph.nodes[("personorganization", "org:linux foundation")]
+    place = graph.nodes[("personlocation", "place:portland, or")]
+    assert (org["name"], org["nodeLabel"]) == ("Linux Foundation", "Linux Foundation")
+    assert (place["place"], place["nodeLabel"]) == ("Portland, OR", "Portland, OR")
+    acct = ("personaccount", "github.com:torvalds")
+    assert (
+        acct,
+        "WORKS_AT__github_username",
+        ("personorganization", "org:linux foundation"),
+    ) in graph.rels
+    assert (
+        acct,
+        "LOCATED_IN__github_username",
+        ("personlocation", "place:portland, or"),
+    ) in graph.rels
+    assert len(graph.rels) == 4
+
+
+def test_display_casing_is_kept_and_the_key_still_normalises():
+    breach = _engine.build_entity(
+        {"id": "b", "kind": "breach", "value": "adobe-2013", "display": "Adobe 2013"},
+        {},
+    )
+    assert (breach.name, breach.nodeLabel, breach.nodeKey) == (
+        "Adobe 2013",
+        "Adobe 2013",
+        "breach:adobe 2013",
+    )
+
+
+def test_person_entities_from_a_merge_are_drawn():
+    p = _engine.build_entity(
+        {
+            "id": "person_42",
+            "kind": "person",
+            "value": "person_42",
+            "display": "Ada Lovelace",
+        },
+        {},
+    )
+    assert (p.person_id, p.full_name, p.nodeKey, p.nodeLabel) == (
+        "person_42",
+        "Ada Lovelace",
+        "person:person_42",
+        "Ada Lovelace",
+    )
+
+
+def test_primary_claim_is_the_best_scored_of_several():
+    run = engine_run()
+    run["entities"].append(
+        {
+            "id": "email_1",
+            "kind": "email",
+            "value": "x@example.org",
+            "display": "x@example.org",
+        }
+    )
+    run["edges"].append(
+        {
+            **run["edges"][0],
+            "id": "clm_9",
+            "subject": "email_1",
+            "score": 0.81,
+            "label": "likely",
+        }
+    )
+    _, prov, _, _ = _engine.plan(run, "username", "torvalds")
+    account = prov["account_5a1c"]
+    assert account["source_claim_ids"] == ["clm_1", "clm_9"]
+    assert account["primary_claim_id"] == "clm_9" and account["confidence"] == 0.81
+
+
+def test_categories_match_the_neighbouring_upstream_enrichers():
+    from flowsint_enrichers.person_osint import (
+        edith_email,
+        edith_name,
+        edith_phone,
+        edith_username,
+    )
+
+    assert edith_username.EdithUsernameEnricher.category() == "social"
+    assert edith_email.EdithEmailEnricher.category() == "Email"
+    assert edith_phone.EdithPhoneEnricher.category() == "phones"
+    assert edith_name.EdithNameEnricher.category() == "Individual"
+
+
+def test_run_timeout_is_capped(monkeypatch):
+    seen = []
+
+    class Client:
+        def __init__(self, base_url, timeout):
+            seen.append(timeout.read)
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def post(self, *a, **k):
+            class R:
+                def raise_for_status(self):
+                    pass
+
+                def json(self):
+                    return {}
+
+            return R()
+
+    monkeypatch.setattr(_client.httpx, "AsyncClient", Client)
+    for depth in (1, 3):
+        asyncio.run(_client.run("x", "username", depth=depth))
+    assert seen[0] <= 120 and seen[1] == _client.RUN_TIMEOUT_CAP == 120
