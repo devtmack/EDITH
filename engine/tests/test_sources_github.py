@@ -143,23 +143,37 @@ async def test_missing_github_user_is_not_an_error():
     assert result.stats["found"] is False
 
 
+# The live events feed returns payload.commits empty; the real commit objects
+# live behind /repositories/{id} -> /repos/{full_name}/commits.
 EVENTS = [
-    {"type": "PushEvent", "payload": {"commits": [
-        {"author": {"name": "Tyler", "email": "tyler@example.com"}},
-        {"author": {"name": "Tyler", "email": "12345+devtmack@users.noreply.github.com"}},
-        {"author": {"name": "Tyler", "email": "tyler@example.com"}},
-    ]}},
+    {"type": "PushEvent", "payload": {"repository_id": 55832243, "ref": "refs/heads/main",
+                                       "push_id": 1, "head": "abc", "before": "def"}},
+    {"type": "PushEvent", "payload": {"repository_id": 55832243, "ref": "refs/heads/other",
+                                       "push_id": 2, "head": "111", "before": "222"}},
     {"type": "WatchEvent", "payload": {}},
 ]
 
+REPO = {"full_name": "devtmack/site"}
 
-async def test_a_username_yields_its_commit_email_in_one_extra_call():
+REPO_COMMITS = [
+    {"sha": "aaa", "commit": {"author": {"name": "Tyler", "email": "tyler@example.com"}}},
+    {"sha": "bbb", "commit": {"author": {"name": "Tyler", "email": "12345+devtmack@users.noreply.github.com"}}},
+    {"sha": "ccc", "commit": {"author": {"name": "Tyler", "email": "tyler@example.com"}}},
+]
+
+
+async def test_a_username_yields_its_commit_email():
     async def resolver(host, port):
         return ["93.184.216.34"]
 
     def handler(request):
-        if request.url.path.endswith("/events/public"):
+        path = request.url.path
+        if path.endswith("/events/public"):
             return httpx.Response(200, json=EVENTS)
+        if path.startswith("/repositories/"):
+            return httpx.Response(200, json=REPO)
+        if path.endswith("/commits"):
+            return httpx.Response(200, json=REPO_COMMITS)
         return httpx.Response(200, json=PROFILE)
 
     http = SafeClient(

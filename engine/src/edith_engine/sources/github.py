@@ -20,6 +20,10 @@ from ..sources.base import Cost, RateLimit, Source, SourceContext, SourceMeta, S
 
 API = "https://api.github.com"
 MAX_ACCOUNTS_TO_ENRICH = 5
+# Each PushEvent costs two calls: resolve the repository_id, then fetch its commits.
+# The unauthenticated ceiling is 60/hour, so this keeps one prolific account from
+# burning the whole budget on a single handle.
+MAX_REPOS_TO_RESOLVE = 20
 
 
 def headers(ctx: SourceContext) -> dict[str, str]:
@@ -92,23 +96,49 @@ def profile_claims(ctx: SourceContext, account: Entity, user: dict) -> None:
     )
 
 
-def commit_emails(ctx: SourceContext, account: Entity, events: object) -> int:
+async def commit_emails(ctx: SourceContext, account: Entity, events: object) -> int:
     """Author addresses from the account's recent public push events.
 
-    These are the addresses someone typed into git config, so they are self-published
-    (`Basis.SELF`) and `Match.EXACT`. GitHub's noreply relays are skipped: they identify
-    the account but are not an address anyone can be reached at.
+    The events feed returns `payload.commits` empty; the real commit objects live behind
+    `/repositories/{repository_id}` → `/repos/{full_name}/commits`. We resolve each
+    PushEvent's repository_id to its full_name, fetch the commit list, and read author
+    emails from there. These are the addresses someone typed into git config, so they are
+    self-published (`Basis.SELF`) and `Match.EXACT`. GitHub's noreply relays are skipped:
+    they identify the account but are not an address anyone can be reached at.
     """
     if not isinstance(events, list):
         return 0
     found = 0
     seen: set[str] = set()
+    resolved: set[int] = set()
     for event in events:
+        if len(resolved) >= MAX_REPOS_TO_RESOLVE:
+            break
         if not isinstance(event, dict) or event.get("type") != "PushEvent":
             continue
-        commits = (event.get("payload") or {}).get("commits") or []
-        for commit in commits:
-            email = str(((commit or {}).get("author") or {}).get("email") or "").strip()
+        payload = event.get("payload") or {}
+        repo_id = payload.get("repository_id")
+        if not isinstance(repo_id, int) or repo_id in resolved:
+            continue
+        resolved.add(repo_id)
+
+        repo_resp = await ctx.fetch(f"{API}/repositories/{repo_id}", headers=headers(ctx))
+        if repo_resp.status_code != 200:
+            continue
+        full_name = (repo_resp.json().get("full_name") or "").strip()
+        if not full_name:
+            continue
+
+        commits_resp = await ctx.fetch(
+            f"{API}/repos/{quote(full_name)}/commits?per_page=100", headers=headers(ctx)
+        )
+        if commits_resp.status_code != 200:
+            continue
+        for commit in commits_resp.json() or []:
+            if not isinstance(commit, dict):
+                continue
+            author = commit.get("commit", {}).get("author") or commit.get("author") or {}
+            email = str((author or {}).get("email") or "").strip()
             if not email or email in seen or email.casefold().endswith("@users.noreply.github.com"):
                 continue
             seen.add(email)
@@ -233,11 +263,12 @@ class GitHubUsernameSource(Source):
         user = response.json()
         profile_claims(ctx, account, user)
 
-        # The fastest handle -> email path there is: two API calls, public data.
+        # The handle -> email path: profile + events feed, then one resolve + one commit
+        # fetch per distinct repository in the feed. Public data, no key needed.
         login = subject.value
         events = await ctx.fetch(
             f"{API}/users/{quote(login)}/events/public?per_page=100", headers=headers(ctx)
         )
-        commits = commit_emails(ctx, account, events.json()) if events.status_code == 200 else 0
+        commits = await commit_emails(ctx, account, events.json()) if events.status_code == 200 else 0
 
         return ctx.result(stats={"found": True, "commit_emails": commits})
